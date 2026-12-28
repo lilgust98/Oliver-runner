@@ -56,6 +56,18 @@
       touch-action: manipulation;
     }
     .hint { font-size: 12px; color: #94a3b8; text-align: center; }
+    #errBox {
+      display: none;
+      width: 100%;
+      max-width: 900px;
+      background: #450a0a;
+      color: #fecaca;
+      border: 1px solid #ef4444;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      white-space: pre-wrap;
+    }
     @media (max-width: 640px) {
       .hud { flex-direction: column; align-items: stretch; }
       .controls {
@@ -68,10 +80,12 @@
   </style>
 </head>
 <body>
+  <div id="errBox"></div>
+
   <div class="hud">
     <div>
       <strong>Pontos:</strong> <span id="score">0</span> ·
-      <strong>Faixa:</strong> <span id="trackLabel">toque para iniciar</span>
+      <strong>Faixa:</strong> <span id="trackLabel">life-goes-on.mp3 (toque p/ som)</span>
     </div>
     <div class="controls">
       <button id="jumpBtn" type="button">SALTAR</button>
@@ -85,29 +99,38 @@
   <div class="hint">Espaço / W / Seta Cima: saltar · Seta Baixo: abaixar · Toque no canvas para iniciar/saltar</div>
 
   <script>
+    const errBox = document.getElementById("errBox");
+    function showErr(msg) {
+      errBox.style.display = "block";
+      errBox.textContent = "Erro no script: " + msg;
+    }
+    window.addEventListener("error", (e) => showErr(e.message || "erro desconhecido"));
+
     const PLAYLIST = ["life-goes-on.mp3", "faixa-2.mp3", "faixa-3.mp3"];
     const audio = new Audio();
-    audio.preload = "auto";
+    audio.preload = "metadata";
     let trackIndex = 0;
 
     const trackLabel = document.getElementById("trackLabel");
     const scoreEl = document.getElementById("score");
 
-    function loadTrack(idx, shouldPlay = false) {
+    function loadTrack(idx, shouldPlay) {
       trackIndex = ((idx % PLAYLIST.length) + PLAYLIST.length) % PLAYLIST.length;
       const name = PLAYLIST[trackIndex];
-      audio.src = name;
-      trackLabel.textContent = name;
+      audio.src = "./" + name;
+      trackLabel.textContent = shouldPlay ? name : name + " (toque p/ som)";
       if (shouldPlay) {
-        audio.play().catch(() => {
-          trackLabel.textContent = `${name} (toque de novo)`;
+        audio.play().then(() => {
+          trackLabel.textContent = name + " (tocando)";
+        }).catch(() => {
+          trackLabel.textContent = name + " (toque de novo)";
         });
       }
     }
 
     audio.addEventListener("ended", () => loadTrack(trackIndex + 1, true));
     audio.addEventListener("error", () => {
-      trackLabel.textContent = `${PLAYLIST[trackIndex]} (falhou / não encontrado)`;
+      trackLabel.textContent = PLAYLIST[trackIndex] + " (não encontrado)";
     });
 
     function loadSprite(path) {
@@ -128,8 +151,7 @@
       heliB: loadSprite("./sprites/heli-b.png"),
       heliC: loadSprite("./sprites/heli-c.png")
     };
-
-    const isReady = (img) => img && img.complete && img.naturalWidth > 0;
+    const isReady = (img) => Boolean(img && img.complete && img.naturalWidth > 0);
 
     const canvas = document.getElementById("game");
     const ctx = canvas.getContext("2d");
@@ -141,29 +163,19 @@
     let tick = 0;
     let invulnFrames = 90;
 
-    const player = {
-      x: 90,
-      y: GROUND_Y - 56,
-      w: 44,
-      h: 56,
-      vy: 0,
-      grounded: true,
-      ducking: false
-    };
-
-    const obstacle = {
-      x: canvas.width + 220,
-      w: 48,
-      h: 40,
-      speed: 6.0
-    };
+    const player = { x: 90, y: GROUND_Y - 56, w: 44, h: 56, vy: 0, grounded: true, ducking: false };
+    const obstacle = { x: canvas.width + 220, w: 48, h: 40, speed: 6.0 };
 
     function ensureAudioPlaying() {
       if (!audio.src) {
         loadTrack(trackIndex, true);
         return;
       }
-      if (audio.paused) audio.play().catch(() => {});
+      if (audio.paused) {
+        audio.play().then(() => {
+          trackLabel.textContent = PLAYLIST[trackIndex] + " (tocando)";
+        }).catch(() => {});
+      }
     }
 
     function jump() {
@@ -198,25 +210,15 @@
     }
 
     function drawOliver(x, y, legLeft) {
-      const sprite = gameOver
-        ? sprites.crash
-        : !player.grounded
-          ? sprites.jump
-          : player.ducking
-            ? sprites.duck
-            : (legLeft ? sprites.runA : sprites.runB);
-
+      const sprite = gameOver ? sprites.crash : !player.grounded ? sprites.jump : player.ducking ? sprites.duck : (legLeft ? sprites.runA : sprites.runB);
       const drawH = player.ducking ? 36 : 56;
       const drawY = GROUND_Y - drawH - (player.grounded ? 0 : (GROUND_Y - 56 - y));
-
       if (isReady(sprite)) {
         ctx.drawImage(sprite, x, drawY, player.w, drawH);
         return;
       }
-      ctx.save();
       ctx.fillStyle = gameOver ? "#ef4444" : "#38bdf8";
       ctx.fillRect(x + 8, drawY + 12, 28, drawH - 12);
-      ctx.restore();
     }
 
     function drawBreakInfluencer(x, baseY, h, phase) {
@@ -225,14 +227,8 @@
         ctx.drawImage(sprites.breakA, x, topY, obstacle.w, h);
         return;
       }
-      ctx.save();
-      const grad = ctx.createLinearGradient(x, topY, x + obstacle.w, baseY);
-      grad.addColorStop(0, "#f97316");
-      grad.addColorStop(0.5, "#22d3ee");
-      grad.addColorStop(1, "#a855f7");
-      ctx.fillStyle = grad;
-      ctx.fillRect(x + 6, topY + 6, obstacle.w - 12, h - 6);
-      ctx.restore();
+      ctx.fillStyle = "#f97316";
+      ctx.fillRect(x + 6, topY + 6 + Math.sin(phase) * 2, obstacle.w - 12, h - 6);
     }
 
     function drawHelicopter(x, y, rotorPhase, bob) {
@@ -243,10 +239,8 @@
         ctx.drawImage(frame, x, hy, 78, 38);
         return;
       }
-      ctx.save();
       ctx.fillStyle = "#f59e0b";
       ctx.fillRect(x + 8, hy + 10, 40, 18);
-      ctx.restore();
     }
 
     function draw() {
@@ -265,7 +259,6 @@
 
       const heliX = canvas.width - ((tick * 0.65) % (canvas.width + 140));
       drawHelicopter(heliX, 85, tick * 0.35, tick * 0.06);
-
       drawOliver(player.x, player.y, Math.floor(tick / 8) % 2 === 0);
       drawBreakInfluencer(obstacle.x, GROUND_Y, obstacle.h, tick * 0.18);
 
@@ -280,48 +273,49 @@
     }
 
     function update() {
-      tick++;
-      if (invulnFrames > 0) invulnFrames--;
+      try {
+        tick++;
+        if (invulnFrames > 0) invulnFrames--;
 
-      if (!gameOver) {
-        if (!player.grounded) {
-          player.vy += 0.62;
-          player.y += player.vy;
-          if (player.y >= GROUND_Y - player.h) {
-            player.y = GROUND_Y - player.h;
-            player.vy = 0;
-            player.grounded = true;
+        if (!gameOver) {
+          if (!player.grounded) {
+            player.vy += 0.62;
+            player.y += player.vy;
+            if (player.y >= GROUND_Y - player.h) {
+              player.y = GROUND_Y - player.h;
+              player.vy = 0;
+              player.grounded = true;
+            }
+          }
+
+          obstacle.x -= obstacle.speed;
+          if (obstacle.x < -obstacle.w) {
+            obstacle.x = Math.max(canvas.width + 180, player.x + 600) + Math.random() * 180;
+            obstacle.speed = Math.min(12.0, obstacle.speed + 0.18);
+            score += 1;
+            scoreEl.textContent = String(score);
+            synthwaveMode = score > 0 && score % 10 === 0;
+          }
+
+          if (invulnFrames === 0) {
+            const pH = player.ducking ? 36 : 56;
+            const pTop = GROUND_Y - pH - (player.grounded ? 0 : (GROUND_Y - 56 - player.y));
+            const pBottom = pTop + pH;
+            const pLeft = player.x + 14;
+            const pRight = player.x + player.w - 14;
+            const oLeft = obstacle.x + 16;
+            const oRight = obstacle.x + obstacle.w - 12;
+            const oTop = GROUND_Y - obstacle.h + 18;
+            const oBottom = GROUND_Y - 2;
+            if (pRight > oLeft && pLeft < oRight && pBottom > oTop && pTop < oBottom) {
+              gameOver = true;
+            }
           }
         }
-
-        obstacle.x -= obstacle.speed;
-        if (obstacle.x < -obstacle.w) {
-          obstacle.x = Math.max(canvas.width + 180, player.x + 600) + Math.random() * 180;
-          obstacle.speed = Math.min(12.0, obstacle.speed + 0.18);
-          score++;
-          scoreEl.textContent = String(score);
-          synthwaveMode = score > 0 && score % 10 === 0;
-        }
-
-        if (invulnFrames === 0) {
-          const pH = player.ducking ? 36 : 56;
-          const pTop = GROUND_Y - pH - (player.grounded ? 0 : (GROUND_Y - 56 - player.y));
-          const pBottom = pTop + pH;
-          const pLeft = player.x + 14;
-          const pRight = player.x + player.w - 14;
-
-          const oLeft = obstacle.x + 16;
-          const oRight = obstacle.x + obstacle.w - 12;
-          const oTop = GROUND_Y - obstacle.h + 18;
-          const oBottom = GROUND_Y - 2;
-
-          if (pRight > oLeft && pLeft < oRight && pBottom > oTop && pTop < oBottom) {
-            gameOver = true;
-          }
-        }
+        draw();
+      } catch (err) {
+        showErr(err && err.message ? err.message : String(err));
       }
-
-      draw();
       requestAnimationFrame(update);
     }
 
@@ -342,7 +336,6 @@
         setDuck(true);
       }
     });
-
     window.addEventListener("keyup", (e) => {
       if (e.code === "ArrowDown" || e.code === "KeyS") setDuck(false);
     });
