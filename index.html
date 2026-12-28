@@ -34,7 +34,7 @@
     }
     .top-hud {
       display: grid;
-      grid-template-columns: minmax(112px, auto) 1fr minmax(144px, auto);
+      grid-template-columns: minmax(116px, auto) 1fr minmax(148px, auto);
       align-items: center;
       gap: 10px;
       background: #1e293b;
@@ -89,6 +89,7 @@
       height: 100%;
       object-fit: contain;
       display: block;
+      background: #1a1528;
       touch-action: none;
       -webkit-touch-callout: none;
     }
@@ -96,7 +97,7 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 12px;
-      min-height: 108px;
+      min-height: 116px;
     }
     button {
       border: 2px solid #38bdf8;
@@ -122,9 +123,9 @@
       border-color: #475569;
     }
     button.action-pad {
-      font-size: 26px;
+      font-size: 28px;
       border-radius: 20px;
-      min-height: 108px;
+      min-height: 116px;
     }
     button.active-press {
       transform: scale(0.97);
@@ -133,7 +134,7 @@
     }
     .top-hud button {
       padding: 15px 12px;
-      min-height: 54px;
+      min-height: 56px;
       font-size: 15px;
       white-space: nowrap;
     }
@@ -177,6 +178,7 @@
   <script>
     const errBox = document.getElementById("errBox");
     function showErr(msg) {
+      if (!errBox) return;
       errBox.style.display = "block";
       errBox.textContent = "Erro no script: " + msg;
     }
@@ -243,7 +245,10 @@
     const isReady = (img) => Boolean(img && img.complete && img.naturalWidth > 0);
 
     const canvas = document.getElementById("game");
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas && typeof canvas.getContext === "function" ? canvas.getContext("2d") : null;
+    if (!ctx) {
+      showErr("Contexto 2D indisponível neste navegador.");
+    }
 
     const GROUND_Y = 268;
     const STAND_H = 56;
@@ -268,7 +273,7 @@
     };
 
     const obstacle = {
-      x: canvas.width + 180,
+      x: 900 + 180,
       unitW: 44,
       gap: 4,
       count: 1,
@@ -296,7 +301,7 @@
     const HELI_LANES = [212, 178, 138];
     const heli = {
       active: false,
-      x: canvas.width + 560,
+      x: 900 + 560,
       y: 178,
       w: 78,
       h: 38,
@@ -387,6 +392,7 @@
     }
 
     function drawOliver(legLeft) {
+      if (!ctx) return;
       if (!gameOver && invulnFrames > 0 && Math.floor(tick / 4) % 2 === 0) return;
 
       const sprite = gameOver
@@ -408,6 +414,7 @@
     }
 
     function drawBreakCluster(phase) {
+      if (!ctx) return;
       for (let i = 0; i < obstacle.count; i++) {
         const h = obstacle.heights[i] || 44;
         const bx = obstacle.x + i * (obstacle.unitW + obstacle.gap);
@@ -430,7 +437,259 @@
     }
 
     function drawHelicopter(rotorPhase, bob) {
-      if (!heli.active) return;
+      if (!ctx || !heli.active) return;
       const frames = [sprites.heliA, sprites.heliB, sprites.heliC];
       const frame = frames[Math.floor(rotorPhase) % frames.length];
-      const hy = heli.y
+      const hy = heli.y + Math.sin(bob) * 2.5;
+      if (isReady(frame)) {
+        ctx.drawImage(frame, heli.x, hy, heli.w, heli.h);
+        return;
+      }
+      ctx.save();
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(heli.x + 8, hy + 10, 44, 18);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(heli.x + 52, hy + 14, 22, 6);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(heli.x + 4, hy + 3, 56, 4);
+      ctx.restore();
+    }
+
+    function overlaps(a, b) {
+      return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+    }
+
+    function draw() {
+      if (!ctx) return;
+      ctx.save();
+      ctx.fillStyle = synthwaveMode ? "#1e0b36" : "#1a1528";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = synthwaveMode ? "#3b0764" : "#334155";
+      ctx.fillRect(0, GROUND_Y, canvas.width, canvas.height - GROUND_Y);
+
+      ctx.strokeStyle = synthwaveMode ? "#ff007f" : "#e2e8f0";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y);
+      ctx.lineTo(canvas.width, GROUND_Y);
+      ctx.stroke();
+
+      drawHelicopter(tick * 0.42, tick * 0.08);
+      drawOliver(Math.floor(tick / 8) % 2 === 0);
+      drawBreakCluster(tick * 0.18);
+
+      if (gameOver) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 26px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Orelha causou o acidente! Toque para reiniciar", canvas.width / 2, canvas.height / 2);
+      }
+      ctx.restore();
+    }
+
+    function update() {
+      if (!ctx) return;
+      try {
+        tick++;
+        if (invulnFrames > 0) invulnFrames--;
+
+        if (!gameOver) {
+          stepAccumulator += obstacle.speed * 0.16;
+          if (stepAccumulator >= 1) {
+            const gained = Math.floor(stepAccumulator);
+            stepAccumulator -= gained;
+            score += gained;
+            scoreEl.textContent = String(score);
+
+            const milestone = Math.floor(score / 100);
+            if (milestone > lastMilestone) {
+              lastMilestone = milestone;
+              pulseScore();
+            }
+
+            const nextSynth = milestone % 2 === 1;
+            if (nextSynth !== synthwaveMode) {
+              synthwaveMode = nextSynth;
+              syncModeBadge();
+            }
+          }
+
+          if (!player.grounded) {
+            player.vy += 0.62;
+            player.y += player.vy;
+            if (player.y >= GROUND_Y - player.h) {
+              player.y = GROUND_Y - player.h;
+              player.vy = 0;
+              player.grounded = true;
+            }
+          }
+
+          obstacle.x -= obstacle.speed;
+          const totalW = getObstacleTotalWidth();
+          if (obstacle.x < -totalW) {
+            obstacle.speed = Math.min(12.5, obstacle.speed + 0.18);
+
+            const previousClusterX = obstacle.x;
+            obstacle.x = canvas.width + 120;
+            rollBreakCluster();
+            obstacle.x = Math.max(canvas.width + 120, previousClusterX + totalW + 260 + Math.random() * 140);
+
+            if (!heli.active && score >= 20 && Math.random() < 0.55) {
+              spawnHeli();
+            }
+          }
+
+          if (heli.active) {
+            heli.x -= heli.speed;
+            if (heli.x < -heli.w) {
+              heli.active = false;
+            }
+          }
+
+          if (invulnFrames === 0) {
+            const pBox = {
+              left: player.x + 12,
+              right: player.x + player.w - 12,
+              top: player.y + 6,
+              bottom: player.y + player.h - 4
+            };
+
+            let hitBreak = false;
+            for (let i = 0; i < obstacle.count; i++) {
+              const h = obstacle.heights[i] || 44;
+              const bx = obstacle.x + i * (obstacle.unitW + obstacle.gap);
+              const obsBox = {
+                left: bx + 11,
+                right: bx + obstacle.unitW - 11,
+                top: GROUND_Y - h + 8,
+                bottom: GROUND_Y - 2
+              };
+              if (overlaps(pBox, obsBox)) {
+                hitBreak = true;
+                break;
+              }
+            }
+
+            const heliBox = {
+              left: heli.x + 12,
+              right: heli.x + heli.w - 12,
+              top: heli.y + 8,
+              bottom: heli.y + heli.h - 6
+            };
+
+            if (hitBreak || (heli.active && overlaps(pBox, heliBox))) {
+              gameOver = true;
+            }
+          }
+        }
+      } catch (err) {
+        showErr(err && err.message ? err.message : String(err));
+      }
+
+      try {
+        draw();
+      } catch (err) {
+        showErr(err && err.message ? err.message : String(err));
+      }
+      requestAnimationFrame(update);
+    }
+
+    const resetBtn = document.getElementById("resetBtn");
+    const nextTrackBtn = document.getElementById("nextTrackBtn");
+    const jumpBtn = document.getElementById("jumpBtn");
+    const duckBtn = document.getElementById("duckBtn");
+
+    function lockGestures(el) {
+      el.addEventListener("contextmenu", (e) => e.preventDefault());
+      el.addEventListener("selectstart", (e) => e.preventDefault());
+      el.addEventListener("dragstart", (e) => e.preventDefault());
+    }
+    [resetBtn, nextTrackBtn, jumpBtn, duckBtn, canvas].forEach(lockGestures);
+
+    resetBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      resetBtn.classList.add("active-press");
+      restart();
+    });
+    const releaseReset = () => resetBtn.classList.remove("active-press");
+    resetBtn.addEventListener("pointerup", releaseReset);
+    resetBtn.addEventListener("pointercancel", releaseReset);
+    resetBtn.addEventListener("pointerleave", releaseReset);
+
+    nextTrackBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      nextTrackBtn.classList.add("active-press");
+      loadTrack(trackIndex + 1, true);
+    });
+    const releaseNext = () => nextTrackBtn.classList.remove("active-press");
+    nextTrackBtn.addEventListener("pointerup", releaseNext);
+    nextTrackBtn.addEventListener("pointercancel", releaseNext);
+    nextTrackBtn.addEventListener("pointerleave", releaseNext);
+
+    jumpBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      jumpBtn.classList.add("active-press");
+      jump();
+    });
+    const releaseJump = () => jumpBtn.classList.remove("active-press");
+    jumpBtn.addEventListener("pointerup", releaseJump);
+    jumpBtn.addEventListener("pointercancel", releaseJump);
+    jumpBtn.addEventListener("pointerleave", releaseJump);
+
+    let duckPointerId = null;
+    duckBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      duckPointerId = e.pointerId;
+      duckBtn.setPointerCapture?.(e.pointerId);
+      duckBtn.classList.add("active-press");
+      setDuck(true);
+    });
+    function releaseDuck(e) {
+      if (duckPointerId !== null && e && e.pointerId !== undefined && e.pointerId !== duckPointerId) return;
+      if (duckPointerId !== null && duckBtn.hasPointerCapture?.(duckPointerId)) {
+        duckBtn.releasePointerCapture(duckPointerId);
+      }
+      duckPointerId = null;
+      duckBtn.classList.remove("active-press");
+      setDuck(false);
+    }
+    duckBtn.addEventListener("pointerup", releaseDuck);
+    duckBtn.addEventListener("pointercancel", releaseDuck);
+    duckBtn.addEventListener("lostpointercapture", releaseDuck);
+
+    canvas.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      jump();
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+        e.preventDefault();
+        jumpBtn.classList.add("active-press");
+        jump();
+      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+        e.preventDefault();
+        duckBtn.classList.add("active-press");
+        setDuck(true);
+      }
+    });
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+        jumpBtn.classList.remove("active-press");
+      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+        duckBtn.classList.remove("active-press");
+        setDuck(false);
+      }
+    });
+
+    rollBreakCluster();
+    syncModeBadge();
+    loadTrack(0, false);
+    draw();
+    requestAnimationFrame(update);
+  </script>
+</body>
+</html>
