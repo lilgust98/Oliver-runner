@@ -14,10 +14,10 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      min-height: 100vh;
+      justify-content: flex-start;
+      min-height: 100dvh;
       gap: 10px;
-      padding: 10px;
+      padding: 12px;
     }
     .hud {
       width: 100%;
@@ -28,7 +28,7 @@
       justify-content: space-between;
       gap: 10px;
       background: #1e293b;
-      padding: 10px 14px;
+      padding: 12px 14px;
       border-radius: 12px;
       font-size: 14px;
     }
@@ -76,12 +76,12 @@
   <div class="hud">
     <div>
       <strong>Pontos:</strong> <span id="score">0</span> ·
-      <strong>Áudio:</strong> <span id="trackLabel">toque para iniciar</span>
+      <strong>Faixa:</strong> <span id="trackLabel">toque para iniciar</span>
     </div>
     <div class="controls">
       <button id="jumpBtn" type="button">SALTAR</button>
       <button id="duckBtn" class="secondary" type="button">ABAIXAR</button>
-      <button id="nextBtn" class="secondary" type="button">Próxima faixa</button>
+      <button id="nextBtn" class="secondary" type="button">Próxima</button>
       <button id="restartBtn" class="secondary" type="button">Reiniciar</button>
     </div>
   </div>
@@ -94,20 +94,18 @@
     const audio = new Audio();
     audio.preload = "auto";
     let trackIndex = 0;
-    let skipErrors = 0;
 
     const trackLabel = document.getElementById("trackLabel");
     const scoreEl = document.getElementById("score");
 
     function loadTrack(idx, shouldPlay = false) {
       trackIndex = ((idx % PLAYLIST.length) + PLAYLIST.length) % PLAYLIST.length;
-      audio.src = PLAYLIST[trackIndex];
-      trackLabel.textContent = PLAYLIST[trackIndex];
+      const name = PLAYLIST[trackIndex];
+      audio.src = name;
+      trackLabel.textContent = name;
       if (shouldPlay) {
-        audio.play().then(() => {
-          skipErrors = 0;
-        }).catch(() => {
-          trackLabel.textContent = PLAYLIST[trackIndex] + " (bloqueado)";
+        audio.play().catch(() => {
+          trackLabel.textContent = `${name} (toque de novo)`;
         });
       }
     }
@@ -117,12 +115,7 @@
     });
 
     audio.addEventListener("error", () => {
-      skipErrors++;
-      if (skipErrors >= PLAYLIST.length) {
-        trackLabel.textContent = "MP3 não encontrado na raiz";
-        return;
-      }
-      loadTrack(trackIndex + 1, true);
+      trackLabel.textContent = `${PLAYLIST[trackIndex]} (falhou / não encontrado)`;
     });
 
     function loadSprite(path) {
@@ -149,98 +142,9 @@
     const canvas = document.getElementById("game");
     const ctx = canvas.getContext("2d");
 
-    const GROUND_Y = 265;
+    const GROUND_Y = 268;
     let synthwaveMode = false;
     let score = 0;
     let gameOver = false;
     let tick = 0;
-    let invulnFrames = 60;
-
-    const player = {
-      x: 90,
-      y: GROUND_Y - 56,
-      w: 44,
-      h: 56,
-      vy: 0,
-      grounded: true,
-      ducking: false
-    };
-
-    const obstacle = {
-      x: canvas.width + 180,
-      w: 48,
-      h: 46,
-      speed: 6.2
-    };
-
-    function ensureAudioPlaying() {
-      if (!audio.src) {
-        loadTrack(trackIndex, true);
-        return;
-      }
-      if (audio.paused) {
-        audio.play().catch(() => {});
-      }
-    }
-
-    function jump() {
-      ensureAudioPlaying();
-      if (gameOver) {
-        restart();
-        return;
-      }
-      if (player.grounded) {
-        player.vy = -12.5;
-        player.grounded = false;
-      }
-    }
-
-    function setDuck(active) {
-      ensureAudioPlaying();
-      player.ducking = active && player.grounded;
-    }
-
-    function restart() {
-      score = 0;
-      gameOver = false;
-      invulnFrames = 60;
-      obstacle.x = canvas.width + 220;
-      obstacle.speed = 6.2;
-      player.y = GROUND_Y - 56;
-      player.vy = 0;
-      player.grounded = true;
-      player.ducking = false;
-      scoreEl.textContent = "0";
-      ensureAudioPlaying();
-    }
-
-    function drawOliver(x, y, legLeft) {
-      const sprite = gameOver
-        ? sprites.crash
-        : !player.grounded
-          ? sprites.jump
-          : player.ducking
-            ? sprites.duck
-            : (legLeft ? sprites.runA : sprites.runB);
-
-      const drawH = player.ducking ? 36 : 56;
-      const drawY = GROUND_Y - drawH - (player.grounded ? 0 : (GROUND_Y - 56 - y));
-
-      if (isReady(sprite)) {
-        ctx.drawImage(sprite, x, drawY, player.w, drawH);
-        return;
-      }
-      ctx.save();
-      ctx.fillStyle = gameOver ? "#ef4444" : "#38bdf8";
-      ctx.fillRect(x + 8, drawY + 12, 28, drawH - 12);
-      ctx.fillStyle = "#fed7aa";
-      ctx.beginPath();
-      ctx.arc(x + 22, drawY + 10, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    function drawBreakInfluencer(x, baseY, h, phase) {
-      const topY = baseY - h;
-      if (isReady(sprites.breakA)) {
-        
+    let
