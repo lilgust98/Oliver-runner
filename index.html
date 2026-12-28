@@ -5,127 +5,172 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Oliver Runner — Orelha Edition</title>
   <style>
-    * { box-sizing: border-box; }
-    body {
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
       margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
       background: #0f172a;
       color: #f8fafc;
       font-family: system-ui, -apple-system, sans-serif;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: flex-start;
-      min-height: 100dvh;
-      gap: 12px;
-      padding: 12px;
       -webkit-user-select: none;
       user-select: none;
       -webkit-touch-callout: none;
     }
-    .hud {
+    .app {
       width: 100%;
-      max-width: 900px;
-      display: flex;
-      flex-direction: column;
-      align-items: stretch;
-      gap: 12px;
-      background: #1e293b;
-      padding: 16px;
-      border-radius: 14px;
-      font-size: 16px;
-    }
-    .stats {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      font-size: 16px;
-    }
-    .controls {
-      display: flex;
-      flex-direction: column;
+      height: 100dvh;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 10px;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
       gap: 10px;
     }
-    button {
-      width: 100%;
-      background: #38bdf8;
-      color: #0f172a;
-      border: 0;
+    .top-hud {
+      display: grid;
+      grid-template-columns: minmax(96px, auto) 1fr minmax(122px, auto);
+      align-items: center;
+      gap: 8px;
+      background: #1e293b;
+      border: 2px solid #38bdf8;
       border-radius: 14px;
-      padding: 15px 16px;
-      font-weight: 800;
-      font-size: 16px;
-      cursor: pointer;
-      touch-action: none;
-      user-select: none;
-      -webkit-user-select: none;
-      -webkit-touch-callout: none;
+      padding: 8px 10px;
     }
-    button.secondary {
-      background: #334155;
+    .music-info {
+      text-align: center;
+      min-width: 0;
+      padding: 0 4px;
+    }
+    .music-title {
+      font-size: 14px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .score-line {
+      font-size: 12px;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+    #score {
+      display: inline-block;
       color: #f8fafc;
+    }
+    @keyframes scoreFlash {
+      0%, 100% { color: #f8fafc; opacity: 1; }
+      50% { color: #38bdf8; opacity: 0.22; }
+    }
+    #score.score-blink {
+      animation: scoreFlash 0.22s ease-in-out 3;
+    }
+    .stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #1a1528;
+      border: 2px solid #38bdf8;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
     }
     canvas {
       width: 100%;
-      max-width: 900px;
-      height: auto;
-      aspect-ratio: 900 / 320;
-      border-radius: 14px;
-      background: #1a1528;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      height: 100%;
+      object-fit: contain;
+      display: block;
       touch-action: none;
       -webkit-touch-callout: none;
     }
-    .hint {
+    .bottom-hud {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      min-height: 76px;
+    }
+    button {
+      border: 2px solid #38bdf8;
+      border-radius: 14px;
+      background: #38bdf8;
+      color: #0f172a;
+      font-weight: 900;
+      font-size: 15px;
+      letter-spacing: 0.02em;
+      cursor: pointer;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.06s ease, filter 0.12s ease;
+    }
+    button.secondary {
+      background: #1e293b;
+      color: #f8fafc;
+      border-color: #475569;
+    }
+    button.action-pad {
+      font-size: 22px;
+      border-radius: 16px;
+    }
+    button.active-press {
+      transform: scale(0.97);
+      filter: brightness(1.2);
+      border-color: #facc15;
+    }
+    .top-hud button {
+      padding: 11px 10px;
       font-size: 13px;
-      color: #94a3b8;
-      text-align: center;
+      white-space: nowrap;
     }
     #errBox {
       display: none;
-      width: 100%;
-      max-width: 900px;
+      position: absolute;
+      inset: 10px 10px auto 10px;
+      z-index: 20;
       background: #450a0a;
       color: #fecaca;
       border: 1px solid #ef4444;
-      border-radius: 12px;
-      padding: 12px 14px;
-      font-size: 13px;
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 12px;
       white-space: pre-wrap;
-    }
-    @media (max-width: 680px) {
-      .hud {
-        padding: 16px;
-        gap: 14px;
-        font-size: 17px;
-      }
-      .stats {
-        font-size: 17px;
-      }
-      button {
-        padding: 17px 14px;
-        font-size: 17px;
-      }
     }
   </style>
 </head>
 <body>
-  <div id="errBox"></div>
+  <div class="app">
+    <header class="top-hud">
+      <button id="resetBtn" class="secondary" type="button">Reseta</button>
+      <div class="music-info">
+        <div id="trackLabel" class="music-title">life-goes-on.mp3</div>
+        <div class="score-line">Pontos: <strong id="score">0</strong> · <span id="modeBadge">Normal</span></div>
+      </div>
+      <button id="nextTrackBtn" class="secondary" type="button">Trocar Musica</button>
+    </header>
 
-  <div class="hud">
-    <div class="stats">
-      <div><strong>Pontos:</strong> <span id="score">0</span></div>
-      <div><strong>Faixa:</strong> <span id="trackLabel">life-goes-on.mp3</span></div>
-    </div>
-    <div class="controls">
-      <button id="jumpBtn" type="button">SALTAR</button>
-      <button id="duckBtn" class="secondary" type="button">ABAIXAR</button>
-      <button id="nextBtn" class="secondary" type="button">Próxima</button>
-      <button id="restartBtn" class="secondary" type="button">Reiniciar</button>
-    </div>
+    <main class="stage">
+      <div id="errBox"></div>
+      <canvas id="game" width="900" height="320"></canvas>
+    </main>
+
+    <footer class="bottom-hud">
+      <button id="jumpBtn" class="action-pad" type="button">pula</button>
+      <button id="duckBtn" class="action-pad secondary" type="button">desce</button>
+    </footer>
   </div>
-
-  <canvas id="game" width="900" height="320"></canvas>
-  <div class="hint">Espaço / W / Cima: saltar · S / Baixo: abaixar · Segure ABAIXAR para desviar do helicóptero</div>
 
   <script>
     const errBox = document.getElementById("errBox");
@@ -144,16 +189,17 @@
 
     const trackLabel = document.getElementById("trackLabel");
     const scoreEl = document.getElementById("score");
+    const modeBadge = document.getElementById("modeBadge");
 
     function loadTrack(idx, shouldPlay = false) {
       trackIndex = ((idx % PLAYLIST.length) + PLAYLIST.length) % PLAYLIST.length;
       const name = PLAYLIST[trackIndex];
       audio.src = "./" + name;
-      trackLabel.textContent = shouldPlay ? name : `${name} (toque p/ som)`;
+      trackLabel.textContent = shouldPlay ? name : `${name} (toque)`;
       if (shouldPlay) {
         audio.play().then(() => {
           audioFailures = 0;
-          trackLabel.textContent = `${name} (tocando)`;
+          trackLabel.textContent = name;
         }).catch(() => {
           trackLabel.textContent = `${name} (toque de novo)`;
         });
@@ -164,7 +210,7 @@
     audio.addEventListener("error", () => {
       audioFailures++;
       if (audioFailures >= PLAYLIST.length) {
-        trackLabel.textContent = "Nenhum MP3 encontrado";
+        trackLabel.textContent = "Sem MP3 na raiz";
         return;
       }
       loadTrack(trackIndex + 1, true);
@@ -199,6 +245,8 @@
 
     let synthwaveMode = false;
     let score = 0;
+    let lastMilestone = 0;
+    let stepAccumulator = 0;
     let gameOver = false;
     let tick = 0;
     let invulnFrames = 90;
@@ -229,8 +277,8 @@
     function rollBreakCluster() {
       const r = Math.random();
       let count = 1;
-      if (score >= 6 && r < 0.14) count = 4;
-      else if (score >= 3 && r < 0.38) count = 3;
+      if (score >= 60 && r < 0.14) count = 4;
+      else if (score >= 30 && r < 0.38) count = 3;
       else if (r < 0.72) count = 2;
 
       obstacle.count = count;
@@ -239,10 +287,6 @@
       );
     }
 
-    // Faixas do helicóptero estilo Dino:
-    // - 212: exige ABAIXAR (ou salto bem calculado)
-    // - 178: faixa intermediária
-    // - 138: alta, dá para passar correndo por baixo
     const HELI_LANES = [212, 178, 138];
     const heli = {
       active: false,
@@ -257,7 +301,7 @@
       const lane = HELI_LANES[Math.floor(Math.random() * HELI_LANES.length)];
       heli.active = true;
       const clusterEnd = obstacle.x + getObstacleTotalWidth();
-      heli.x = Math.max(canvas.width + 180, clusterEnd + 460);
+      heli.x = Math.max(canvas.width + 180, clusterEnd + 560);
       heli.y = lane;
       heli.speed = Math.min(13.5, obstacle.speed + 1.0);
     }
@@ -269,6 +313,16 @@
       player.y = Math.min(GROUND_Y - player.h, bottom - player.h);
     }
 
+    function syncModeBadge() {
+      modeBadge.textContent = synthwaveMode ? "Synthwave" : "Normal";
+    }
+
+    function pulseScore() {
+      scoreEl.classList.remove("score-blink");
+      void scoreEl.offsetWidth;
+      scoreEl.classList.add("score-blink");
+    }
+
     function ensureAudioPlaying() {
       audioFailures = 0;
       if (!audio.src) {
@@ -277,7 +331,7 @@
       }
       if (audio.paused) {
         audio.play().then(() => {
-          trackLabel.textContent = `${PLAYLIST[trackIndex]} (tocando)`;
+          trackLabel.textContent = PLAYLIST[trackIndex];
         }).catch(() => {});
       }
     }
@@ -304,9 +358,12 @@
 
     function restart() {
       score = 0;
+      lastMilestone = 0;
+      stepAccumulator = 0;
       gameOver = false;
       invulnFrames = 90;
       synthwaveMode = false;
+      syncModeBadge();
       obstacle.speed = 6.4;
       rollBreakCluster();
       obstacle.x = canvas.width + 180;
@@ -317,6 +374,7 @@
       player.y = GROUND_Y - STAND_H;
       player.vy = 0;
       player.grounded = true;
+      scoreEl.classList.remove("score-blink");
       scoreEl.textContent = "0";
       ensureAudioPlaying();
     }
@@ -419,6 +477,26 @@
         if (invulnFrames > 0) invulnFrames--;
 
         if (!gameOver) {
+          stepAccumulator += obstacle.speed * 0.16;
+          if (stepAccumulator >= 1) {
+            const gained = Math.floor(stepAccumulator);
+            stepAccumulator -= gained;
+            score += gained;
+            scoreEl.textContent = String(score);
+
+            const milestone = Math.floor(score / 100);
+            if (milestone > lastMilestone) {
+              lastMilestone = milestone;
+              pulseScore();
+            }
+
+            const nextSynth = milestone % 2 === 1;
+            if (nextSynth !== synthwaveMode) {
+              synthwaveMode = nextSynth;
+              syncModeBadge();
+            }
+          }
+
           if (!player.grounded) {
             player.vy += 0.62;
             player.y += player.vy;
@@ -432,9 +510,6 @@
           obstacle.x -= obstacle.speed;
           const totalW = getObstacleTotalWidth();
           if (obstacle.x < -totalW) {
-            score += 1;
-            scoreEl.textContent = String(score);
-            synthwaveMode = score > 0 && score % 10 === 0;
             obstacle.speed = Math.min(12.5, obstacle.speed + 0.18);
 
             const previousClusterX = obstacle.x;
@@ -442,7 +517,7 @@
             rollBreakCluster();
             obstacle.x = Math.max(canvas.width + 120, previousClusterX + totalW + 260 + Math.random() * 140);
 
-            if (!heli.active && score >= 2 && Math.random() < 0.55) {
+            if (!heli.active && score >= 20 && Math.random() < 0.55) {
               spawnHeli();
             }
           }
@@ -451,9 +526,6 @@
             heli.x -= heli.speed;
             if (heli.x < -heli.w) {
               heli.active = false;
-              score += 1;
-              scoreEl.textContent = String(score);
-              synthwaveMode = score > 0 && score % 10 === 0;
             }
           }
 
@@ -500,37 +572,66 @@
       requestAnimationFrame(update);
     }
 
+    const resetBtn = document.getElementById("resetBtn");
+    const nextTrackBtn = document.getElementById("nextTrackBtn");
     const jumpBtn = document.getElementById("jumpBtn");
     const duckBtn = document.getElementById("duckBtn");
-    const nextBtn = document.getElementById("nextBtn");
-    const restartBtn = document.getElementById("restartBtn");
 
-    function blockContext(el) {
+    function lockGestures(el) {
       el.addEventListener("contextmenu", (e) => e.preventDefault());
       el.addEventListener("selectstart", (e) => e.preventDefault());
+      el.addEventListener("dragstart", (e) => e.preventDefault());
     }
-    [jumpBtn, duckBtn, nextBtn, restartBtn, canvas].forEach(blockContext);
+    [resetBtn, nextTrackBtn, jumpBtn, duckBtn, canvas].forEach(lockGestures);
+
+    resetBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      resetBtn.classList.add("active-press");
+      restart();
+    });
+    const releaseReset = () => resetBtn.classList.remove("active-press");
+    resetBtn.addEventListener("pointerup", releaseReset);
+    resetBtn.addEventListener("pointercancel", releaseReset);
+    resetBtn.addEventListener("pointerleave", releaseReset);
+
+    nextTrackBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      nextTrackBtn.classList.add("active-press");
+      loadTrack(trackIndex + 1, true);
+    });
+    const releaseNext = () => nextTrackBtn.classList.remove("active-press");
+    nextTrackBtn.addEventListener("pointerup", releaseNext);
+    nextTrackBtn.addEventListener("pointercancel", releaseNext);
+    nextTrackBtn.addEventListener("pointerleave", releaseNext);
 
     jumpBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
+      jumpBtn.classList.add("active-press");
       jump();
     });
+    const releaseJump = () => jumpBtn.classList.remove("active-press");
+    jumpBtn.addEventListener("pointerup", releaseJump);
+    jumpBtn.addEventListener("pointercancel", releaseJump);
+    jumpBtn.addEventListener("pointerleave", releaseJump);
+
+    let duckPointerId = null;
     duckBtn.addEventListener("pointerdown", (e) => {
       e.preventDefault();
+      duckPointerId = e.pointerId;
+      duckBtn.setPointerCapture?.(e.pointerId);
+      duckBtn.classList.add("active-press");
       setDuck(true);
     });
-    duckBtn.addEventListener("pointerup", () => setDuck(false));
-    duckBtn.addEventListener("pointercancel", () => setDuck(false));
-    duckBtn.addEventListener("pointerleave", () => setDuck(false));
+    function releaseDuck(e) {
+      if (duckPointerId !== null && e && e.pointerId !== undefined && e.pointerId !== duckPointerId) return;
+      duckPointerId = null;
+      duckBtn.classList.remove("active-press");
+      setDuck(false);
+    }
+    duckBtn.addEventListener("pointerup", releaseDuck);
+    duckBtn.addEventListener("pointercancel", releaseDuck);
+    duckBtn.addEventListener("lostpointercapture", releaseDuck);
 
-    nextBtn.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      loadTrack(trackIndex + 1, true);
-    });
-    restartBtn.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      restart();
-    });
     canvas.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       jump();
@@ -539,19 +640,23 @@
     window.addEventListener("keydown", (e) => {
       if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
         e.preventDefault();
+        jumpBtn.classList.add("active-press");
         jump();
       } else if (e.code === "ArrowDown" || e.code === "KeyS") {
         e.preventDefault();
+        duckBtn.classList.add("active-press");
         setDuck(true);
       }
     });
     window.addEventListener("keyup", (e) => {
-      if (e.code === "ArrowDown" || e.code === "KeyS") setDuck(false);
+      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+        jumpBtn.classList.remove("active-press");
+      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+        duckBtn.classList.remove("active-press");
+        setDuck(false);
+      }
     });
 
     rollBreakCluster();
-    loadTrack(0, false);
-    update();
-  </script>
-</body>
-</html>
+    syncModeBadge();
+    
