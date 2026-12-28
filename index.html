@@ -75,7 +75,7 @@
       width: 100%;
       height: 100%;
       min-height: 200px;
-      background: #241b3d;
+      background: #0f172a;
       border: 2px solid #38bdf8;
       border-radius: 18px;
       overflow: hidden;
@@ -85,7 +85,7 @@
       width: 100%;
       height: 100%;
       display: block;
-      background: #241b3d;
+      background: #0f172a;
       touch-action: none;
       -webkit-touch-callout: none;
     }
@@ -281,9 +281,7 @@
         trackLabel.textContent = "Sem MP3 na raiz";
         return;
       }
-      trackIndex = (trackIndex + 1) % PLAYLIST.length;
-      audio.src = "./" + PLAYLIST[trackIndex];
-      trackLabel.textContent = PLAYLIST[trackIndex];
+      loadTrack(trackIndex + 1, !audio.paused);
     });
 
     function loadSprite(path) {
@@ -666,11 +664,109 @@
       return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
     }
 
+    function update() {
+      tick++;
+      if (gameOver) {
+        updateExplosion();
+        return;
+      }
+
+      if (invulnFrames > 0) invulnFrames--;
+
+      // Física do jogador
+      if (!player.grounded) {
+        player.vy += 0.72;
+        player.y += player.vy;
+        if (player.y >= GROUND_Y - player.h) {
+          player.y = GROUND_Y - player.h;
+          player.vy = 0;
+          player.grounded = true;
+          syncPlayerSize();
+        }
+      } else {
+        syncPlayerSize();
+      }
+
+      // Velocidade e pontuação
+      obstacle.speed = Math.min(13.2, 6.6 + score * 0.025);
+      stepAccumulator += obstacle.speed * 0.08;
+      if (stepAccumulator >= 1) {
+        const inc = Math.floor(stepAccumulator);
+        stepAccumulator -= inc;
+        score += inc;
+        scoreEl.textContent = String(score);
+
+        const milestone = Math.floor(score / 100);
+        if (milestone > lastMilestone) {
+          lastMilestone = milestone;
+          pulseScore();
+          synthwaveMode = milestone % 2 === 1;
+          syncModeBadge();
+        }
+      }
+
+      // Obstáculo de solo
+      obstacle.x -= obstacle.speed;
+      if (obstacle.x + getObstacleTotalWidth() < -60) {
+        rollBreakCluster();
+        obstacle.x = LOGICAL_W + 140 + Math.random() * 220;
+      }
+
+      // Helicóptero
+      if (!heli.active && score >= 18 && tick % 260 === 0 && Math.random() < 0.65) {
+        spawnHeli();
+      }
+      if (heli.active) {
+        heli.x -= heli.speed;
+        if (heli.x + heli.w < -80) {
+          heli.active = false;
+        }
+      }
+
+      // Colisões com margem de tolerância
+      if (invulnFrames === 0) {
+        const pBox = {
+          left: player.x + 12,
+          right: player.x + player.w - 12,
+          top: player.y + 8,
+          bottom: player.y + player.h - 6
+        };
+
+        for (let i = 0; i < obstacle.count; i++) {
+          const h = obstacle.heights[i] || 68;
+          const bx = obstacle.x + i * (obstacle.unitW + obstacle.gap);
+          const oBox = {
+            left: bx + 10,
+            right: bx + obstacle.unitW - 10,
+            top: GROUND_Y - h + 8,
+            bottom: GROUND_Y
+          };
+          if (overlaps(pBox, oBox)) {
+            triggerGameOver();
+            return;
+          }
+        }
+
+        if (heli.active) {
+          const hBox = {
+            left: heli.x + 14,
+            right: heli.x + heli.w - 14,
+            top: heli.y + 10,
+            bottom: heli.y + heli.h - 8
+          };
+          if (overlaps(pBox, hBox)) {
+            triggerGameOver();
+            return;
+          }
+        }
+      }
+    }
+
     function draw() {
       if (!ctx) return;
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = synthwaveMode ? "#1e0b36" : "#241b3d";
+      ctx.fillStyle = synthwaveMode ? "#1e0b36" : "#0f172a";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       const shakeMag = explosion.shakeTimer > 0 ? explosion.shakeTimer * 0.75 : 0;
@@ -704,3 +800,84 @@
         ctx.fillText("Orelha causou o acidente! Toque para reiniciar", LOGICAL_W / 2, LOGICAL_H / 2);
       }
       ctx.restore();
+    }
+
+    function loop() {
+      update();
+      draw();
+      rafId = requestAnimationFrame(loop);
+    }
+
+    // Controles de botões e teclado
+    const resetBtn = document.getElementById("resetBtn");
+    const nextTrackBtn = document.getElementById("nextTrackBtn");
+    const jumpBtn = document.getElementById("jumpBtn");
+    const duckBtn = document.getElementById("duckBtn");
+
+    resetBtn.addEventListener("click", restart);
+    nextTrackBtn.addEventListener("click", () => {
+      audioBlockedByMissingFiles = false;
+      audioFailures = 0;
+      loadTrack(trackIndex + 1, true);
+    });
+
+    function bindHoldButton(btn, onDown, onUp) {
+      btn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        btn.classList.add("active-press");
+        onDown();
+      });
+      const release = () => {
+        btn.classList.remove("active-press");
+        if (onUp) onUp();
+      };
+      btn.addEventListener("pointerup", release);
+      btn.addEventListener("pointercancel", release);
+      btn.addEventListener("pointerleave", release);
+    }
+
+    bindHoldButton(jumpBtn, jump, null);
+    bindHoldButton(duckBtn, () => setDuck(true), () => setDuck(false));
+
+    canvas.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (gameOver && explosion.particles.length === 0 && explosion.flashAlpha === 0) {
+        restart();
+      } else {
+        jump();
+      }
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.repeat) return;
+      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+        e.preventDefault();
+        jumpBtn.classList.add("active-press");
+        jump();
+      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+        e.preventDefault();
+        duckBtn.classList.add("active-press");
+        setDuck(true);
+      } else if (e.code === "KeyR") {
+        restart();
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+        jumpBtn.classList.remove("active-press");
+      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+        duckBtn.classList.remove("active-press");
+        setDuck(false);
+      }
+    });
+
+    // Inicialização
+    resizeCanvasToStage();
+    syncModeBadge();
+    loadTrack(0, false);
+    if (rafId) cancelAnimationFrame(rafId);
+    loop();
+  </script>
+</body>
+</html>
