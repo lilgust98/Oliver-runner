@@ -262,11 +262,24 @@
       trackIndex = ((idx % PLAYLIST.length) + PLAYLIST.length) % PLAYLIST.length;
       const name = PLAYLIST[trackIndex];
       audio.src = "./" + name;
-      trackLabel.textContent = shouldPlay ? name : `${name} (toque)`; if (shouldPlay && !audioBlockedByMissingFiles) { audio.play().then(() => { if (token !== audioLoadToken) return; audioFailures = 0; trackLabel.textContent = name; }).catch(() => { if (token !== audioLoadToken) return; trackLabel.textContent = `${name} (toque de novo)`;
+      trackLabel.textContent = shouldPlay ? name : `${name} (toque)`;
+      if (shouldPlay && !audioBlockedByMissingFiles) {
+        audio.play().then(() => {
+          if (token !== audioLoadToken) return;
+          audioFailures = 0;
+          trackLabel.textContent = name;
+        }).catch(() => {
+          if (token !== audioLoadToken) return;
+          trackLabel.textContent = `${name} (toque de novo)`;
         });
       }
     }
 
+    audio.addEventListener("playing", () => {
+      audioFailures = 0;
+      audioBlockedByMissingFiles = false;
+      trackLabel.textContent = PLAYLIST[trackIndex];
+    });
     audio.addEventListener("ended", () => {
       if (!audioBlockedByMissingFiles) loadTrack(trackIndex + 1, true);
     });
@@ -279,7 +292,7 @@
       }
       trackIndex = (trackIndex + 1) % PLAYLIST.length;
       audio.src = "./" + PLAYLIST[trackIndex];
-      trackLabel.textContent = PLAYLIST[trackIndex];
+      trackLabel.textContent = `${PLAYLIST[trackIndex]} (sem audio)`;
     });
 
     function loadSprite(path) {
@@ -352,6 +365,7 @@
     let tick = 0;
     let invulnFrames = 90;
     let rafId = null;
+    let lastFrameTime = 0;
 
     const explosion = {
       originX: 0,
@@ -410,22 +424,22 @@
       }
     }
 
-    function updateExplosion() {
-      if (explosion.shakeTimer > 0) explosion.shakeTimer--;
+    function updateExplosion(step) {
+      if (explosion.shakeTimer > 0) explosion.shakeTimer = Math.max(0, explosion.shakeTimer - step);
       if (explosion.flashAlpha > 0) {
-        explosion.flashAlpha = Math.max(0, explosion.flashAlpha - 0.08);
+        explosion.flashAlpha = Math.max(0, explosion.flashAlpha - 0.08 * step);
       }
       if (explosion.ringAlpha > 0) {
-        explosion.ringRadius += 8.2;
-        explosion.ringAlpha = Math.max(0, explosion.ringAlpha - 0.05);
+        explosion.ringRadius += 8.2 * step;
+        explosion.ringAlpha = Math.max(0, explosion.ringAlpha - 0.05 * step);
       }
       for (let i = explosion.particles.length - 1; i >= 0; i--) {
         const p = explosion.particles[i];
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vy += 0.24;
-        p.vx *= 0.97;
-        p.life -= p.decay;
+        p.x += p.vx * step;
+        p.y += p.vy * step;
+        p.vy += 0.24 * step;
+        p.vx *= Math.pow(0.97, step);
+        p.life -= p.decay * step;
         if (p.life <= 0) {
           explosion.particles.splice(i, 1);
         }
@@ -438,7 +452,8 @@
       if (explosion.ringAlpha > 0) {
         ctx.save();
         ctx.strokeStyle = synthwaveMode
-          ? `rgba(255, 0, 127, ${explosion.ringAlpha})` : `rgba(250, 204, 21, ${explosion.ringAlpha})`;
+          ? `rgba(255, 0, 127, ${explosion.ringAlpha})`
+          : `rgba(250, 204, 21, ${explosion.ringAlpha})`;
         ctx.lineWidth = 6;
         ctx.beginPath();
         ctx.arc(explosion.originX, explosion.originY, explosion.ringRadius, 0, Math.PI * 2);
@@ -456,4 +471,321 @@
 
       if (explosion.flashAlpha > 0) {
         ctx.save();
-        ctx.fillStyle = `rgba(2
+        ctx.fillStyle = `rgba(255, 247, 237, ${explosion.flashAlpha})`;
+        ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+        ctx.restore();
+      }
+    }
+
+    const obstacle = {
+      x: LOGICAL_W + 180,
+      unitW: 68,
+      gap: 6,
+      count: 1,
+      heights: [68],
+      speed: 6.6
+    };
+
+    function getObstacleTotalWidth() {
+      return obstacle.count * obstacle.unitW + (obstacle.count - 1) * obstacle.gap;
+    }
+
+    function rollBreakCluster() {
+      const r = Math.random();
+      let count = 1;
+      if (score >= 60 && r < 0.14) count = 4;
+      else if (score >= 30 && r < 0.38) count = 3;
+      else if (r < 0.72) count = 2;
+
+      obstacle.count = count;
+      obstacle.heights = Array.from({ length: count }, () =>
+        Math.round(60 + Math.random() * 20)
+      );
+    }
+
+    const HELI_LANES = [212, 178, 138];
+    const heli = {
+      active: false,
+      x: LOGICAL_W + 560,
+      y: 178,
+      currentY: 178,
+      w: 124,
+      h: 60,
+      speed: 7.6
+    };
+
+    function canSpawnHeliSafely(obsStart, obsEnd) {
+      if (heli.active) return false;
+      const spawnX = Math.max(LOGICAL_W + 220, obsEnd + 560);
+      const overlapsClusterX = spawnX < obsEnd + 460 && spawnX + heli.w > obsStart - 220;
+      return !overlapsClusterX;
+    }
+
+    function spawnHeli(obsStart, obsEnd) {
+      if (!canSpawnHeliSafely(obsStart, obsEnd)) return;
+      const lane = HELI_LANES[Math.floor(Math.random() * HELI_LANES.length)];
+      heli.active = true;
+      heli.x = Math.max(LOGICAL_W + 220, obsEnd + 560);
+      heli.y = lane;
+      heli.currentY = lane;
+      heli.speed = Math.min(13.8, obstacle.speed + 1.0);
+    }
+
+    function syncPlayerSize() {
+      const isDuck = player.ducking && player.grounded;
+      const targetW = isDuck ? DUCK_W : STAND_W;
+      const targetH = isDuck ? DUCK_H : STAND_H;
+      const bottom = player.y + player.h;
+      player.w = targetW;
+      player.h = targetH;
+      player.y = Math.min(GROUND_Y - player.h, bottom - player.h);
+    }
+
+    function syncModeBadge() {
+      modeBadge.textContent = synthwaveMode ? "Synthwave" : "Normal";
+    }
+
+    function pulseScore() {
+      scoreEl.classList.remove("score-blink");
+      void scoreEl.offsetWidth;
+      scoreEl.classList.add("score-blink");
+    }
+    scoreEl.addEventListener("animationend", () => scoreEl.classList.remove("score-blink"));
+
+    function ensureAudioPlaying() {
+      getSfxContext();
+      if (audioBlockedByMissingFiles) return;
+      if (!audio.src) {
+        loadTrack(trackIndex, true);
+        return;
+      }
+      if (audio.paused) {
+        audio.play().then(() => {
+          audioFailures = 0;
+          trackLabel.textContent = PLAYLIST[trackIndex];
+        }).catch(() => {});
+      }
+    }
+
+    function jump() {
+      ensureAudioPlaying();
+      if (gameOver) {
+        restart();
+        return;
+      }
+      if (player.grounded) {
+        player.ducking = false;
+        syncPlayerSize();
+        player.vy = -17.6;
+        player.grounded = false;
+      }
+    }
+
+    function setDuck(active) {
+      ensureAudioPlaying();
+      player.ducking = Boolean(active && player.grounded);
+      syncPlayerSize();
+    }
+
+    function restart() {
+      score = 0;
+      lastMilestone = 0;
+      stepAccumulator = 0;
+      gameOver = false;
+      explosionTriggered = false;
+      explosion.originX = 0;
+      explosion.originY = 0;
+      explosion.particles = [];
+      explosion.ringRadius = 0;
+      explosion.ringAlpha = 0;
+      explosion.flashAlpha = 0;
+      explosion.shakeTimer = 0;
+      invulnFrames = 90;
+      synthwaveMode = false;
+      syncModeBadge();
+      obstacle.speed = 6.6;
+      rollBreakCluster();
+      obstacle.x = LOGICAL_W + 180;
+      heli.active = false;
+      heli.x = LOGICAL_W + 560;
+      heli.currentY = heli.y;
+      player.ducking = false;
+      player.w = STAND_W;
+      player.h = STAND_H;
+      player.y = GROUND_Y - STAND_H;
+      player.vy = 0;
+      player.grounded = true;
+      scoreEl.classList.remove("score-blink");
+      scoreEl.textContent = "0";
+      ensureAudioPlaying();
+    }
+
+    function drawOliver(legLeft) {
+      if (!ctx) return;
+      if (!gameOver && invulnFrames > 0 && Math.floor(tick / 4) % 2 === 0) return;
+
+      const sprite = gameOver
+        ? sprites.crash
+        : !player.grounded
+          ? sprites.jump
+          : player.ducking
+            ? sprites.duck
+            : (legLeft ? sprites.runA : sprites.runB);
+
+      if (isReady(sprite)) {
+        ctx.drawImage(sprite, player.x, player.y, player.w, player.h);
+        return;
+      }
+      ctx.save();
+      ctx.fillStyle = gameOver ? "#ef4444" : "#38bdf8";
+      ctx.fillRect(player.x + 8, player.y + 12, player.w - 16, player.h - 12);
+      ctx.restore();
+    }
+
+    function drawBreakCluster(phase) {
+      if (!ctx) return;
+      for (let i = 0; i < obstacle.count; i++) {
+        const h = obstacle.heights[i] || 68;
+        const bx = obstacle.x + i * (obstacle.unitW + obstacle.gap);
+        const topY = GROUND_Y - h;
+
+        if (isReady(sprites.breakA)) {
+          ctx.drawImage(sprites.breakA, bx, topY, obstacle.unitW, h);
+        } else {
+          ctx.save();
+          const bob = Math.abs(Math.sin(phase + i * 0.6)) * 3;
+          ctx.fillStyle = "#22d3ee";
+          ctx.fillRect(bx + 10, topY + 24 - bob, obstacle.unitW - 20, h - 24);
+          ctx.fillStyle = "#fed7aa";
+          ctx.beginPath();
+          ctx.arc(bx + obstacle.unitW / 2, topY + 15 - bob, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+
+    function drawHelicopter(rotorPhase) {
+      if (!ctx || !heli.active) return;
+      const frames = [sprites.heliA, sprites.heliB, sprites.heliC];
+      const frame = frames[Math.floor(rotorPhase) % frames.length];
+      const hy = heli.currentY;
+      if (isReady(frame)) {
+        ctx.drawImage(frame, heli.x, hy, heli.w, heli.h);
+        return;
+      }
+      ctx.save();
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(heli.x + 12, hy + 16, 70, 28);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(heli.x + 82, hy + 22, 34, 10);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(heli.x + 6, hy + 5, 90, 6);
+      ctx.restore();
+    }
+
+    function overlaps(a, b) {
+      return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+    }
+
+    function draw() {
+      if (!ctx) return;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = synthwaveMode ? "#1e0b36" : "#0f172a";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const shakeMag = explosion.shakeTimer > 0 ? explosion.shakeTimer * 0.75 : 0;
+      const shakeX = shakeMag > 0 ? (Math.random() * 2 - 1) * shakeMag : 0;
+      const shakeY = shakeMag > 0 ? (Math.random() * 2 - 1) * shakeMag : 0;
+
+      ctx.translate(viewOffsetX + shakeX, viewOffsetY + shakeY);
+      ctx.scale(viewScale, viewScale);
+
+      ctx.fillStyle = synthwaveMode ? "#3b0764" : "#334155";
+      ctx.fillRect(0, GROUND_Y, LOGICAL_W, LOGICAL_H - GROUND_Y);
+
+      ctx.strokeStyle = synthwaveMode ? "#ff007f" : "#e2e8f0";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y);
+      ctx.lineTo(LOGICAL_W, GROUND_Y);
+      ctx.stroke();
+
+      drawHelicopter(tick * 0.42);
+      drawOliver(Math.floor(tick / 8) % 2 === 0);
+      drawBreakCluster(tick * 0.18);
+      drawExplosion();
+
+      if (gameOver && explosion.particles.length === 0 && explosion.flashAlpha === 0) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 28px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Orelha causou o acidente! Toque para reiniciar", LOGICAL_W / 2, LOGICAL_H / 2);
+      }
+      ctx.restore();
+    }
+
+    function update(now = performance.now()) {
+      rafId = null;
+      try {
+        if (!ctx) return;
+        const dtMs = lastFrameTime ? Math.min(50, Math.max(0, now - lastFrameTime)) : 16.67;
+        lastFrameTime = now;
+        const step = dtMs / 16.67;
+
+        tick += step;
+        if (invulnFrames > 0) invulnFrames = Math.max(0, invulnFrames - step);
+
+        if (gameOver) {
+          updateExplosion(step);
+        } else {
+          stepAccumulator += obstacle.speed * 0.16 * step;
+          if (stepAccumulator >= 1) {
+            const gained = Math.floor(stepAccumulator);
+            stepAccumulator -= gained;
+            score += gained;
+            scoreEl.textContent = String(score);
+
+            const milestone = Math.floor(score / 100);
+            if (milestone > lastMilestone) {
+              lastMilestone = milestone;
+              pulseScore();
+            }
+
+            const nextSynth = milestone % 2 === 1;
+            if (nextSynth !== synthwaveMode) {
+              synthwaveMode = nextSynth;
+              syncModeBadge();
+            }
+          }
+
+          if (!player.grounded) {
+            player.vy += 0.62 * step;
+            player.y += player.vy * step;
+            if (player.y >= GROUND_Y - player.h) {
+              player.y = GROUND_Y - player.h;
+              player.vy = 0;
+              player.grounded = true;
+            }
+          }
+
+          obstacle.x -= obstacle.speed * step;
+          const totalW = getObstacleTotalWidth();
+          if (obstacle.x < -totalW) {
+            const prevStart = obstacle.x;
+            const prevEnd = prevStart + totalW;
+            obstacle.speed = Math.min(12.8, obstacle.speed + 0.18);
+
+            rollBreakCluster();
+            obstacle.x = Math.max(LOGICAL_W + 120, prevEnd + 260 + Math.random() * 140);
+
+            if (!heli.active && score >= 20 && Math.random() < 0.55) {
+              spawnHeli(prevStart, prevEnd);
+            }
+          }
+
+          if (heli.active) {
+            heli.x -= heli.speed *
