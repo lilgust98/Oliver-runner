@@ -276,16 +276,14 @@
     });
     audio.addEventListener("error", () => {
       audioFailures++;
-      if (audioFailures >= PLAYLIST.length * 2) {
+      if (audioFailures >= PLAYLIST.length) {
         audioBlockedByMissingFiles = true;
         trackLabel.textContent = "Sem MP3 na raiz";
         return;
       }
-      if (!audioBlockedByMissingFiles) {
-        trackIndex = (trackIndex + 1) % PLAYLIST.length;
-        audio.src = "./" + PLAYLIST[trackIndex];
-        trackLabel.textContent = PLAYLIST[trackIndex];
-      }
+      trackIndex = (trackIndex + 1) % PLAYLIST.length;
+      audio.src = "./" + PLAYLIST[trackIndex];
+      trackLabel.textContent = PLAYLIST[trackIndex];
     });
 
     function loadSprite(path) {
@@ -317,7 +315,7 @@
 
     const LOGICAL_W = 900;
     const LOGICAL_H = 320;
-    const GROUND_Y = 278;
+    const GROUND_Y = 276;
     const STAND_W = 74;
     const STAND_H = 94;
     const DUCK_W = 84;
@@ -339,10 +337,9 @@
 
       const scaleX = canvas.width / LOGICAL_W;
       const scaleY = canvas.height / LOGICAL_H;
-      // Escala maior para preencher bem o palco no mobile e desktop
-      viewScale = Math.max(0.7, Math.min(scaleX * 1.32, scaleY * 1.06));
+      viewScale = Math.max(0.25, Math.min(scaleX, scaleY));
       viewOffsetX = (canvas.width - LOGICAL_W * viewScale) * 0.5;
-      viewOffsetY = Math.max(0, (canvas.height - LOGICAL_H * viewScale) * 0.72);
+      viewOffsetY = (canvas.height - LOGICAL_H * viewScale) * 0.5;
     }
 
     if (typeof ResizeObserver !== "undefined" && stage) {
@@ -358,6 +355,7 @@
     let explosionTriggered = false;
     let tick = 0;
     let invulnFrames = 90;
+    let rafId = null;
 
     const explosion = {
       originX: 0,
@@ -397,14 +395,14 @@
           vy: Math.sin(angle) * speed - 1.8,
           size: 4 + Math.random() * 9,
           life: 1,
-          decay: 0.02 + Math.random() * 0.026,
+          decay: 0.025 + Math.random() * 0.028,
           color: palette[i % palette.length]
         });
       }
       explosion.ringRadius = 14;
       explosion.ringAlpha = 0.95;
-      explosion.flashAlpha = 0.55;
-      explosion.shakeTimer = 20;
+      explosion.flashAlpha = 0.45;
+      explosion.shakeTimer = 18;
     }
 
     function triggerGameOver() {
@@ -419,11 +417,11 @@
     function updateExplosion() {
       if (explosion.shakeTimer > 0) explosion.shakeTimer--;
       if (explosion.flashAlpha > 0) {
-        explosion.flashAlpha = Math.max(0, explosion.flashAlpha - 0.06);
+        explosion.flashAlpha = Math.max(0, explosion.flashAlpha - 0.08);
       }
       if (explosion.ringAlpha > 0) {
         explosion.ringRadius += 8.2;
-        explosion.ringAlpha = Math.max(0, explosion.ringAlpha - 0.045);
+        explosion.ringAlpha = Math.max(0, explosion.ringAlpha - 0.05);
       }
       for (let i = explosion.particles.length - 1; i >= 0; i--) {
         const p = explosion.particles[i];
@@ -464,7 +462,7 @@
       if (explosion.flashAlpha > 0) {
         ctx.save();
         ctx.fillStyle = `rgba(255, 247, 237, ${explosion.flashAlpha})`;
-        ctx.fillRect(-LOGICAL_W, 0, LOGICAL_W * 3, LOGICAL_H);
+        ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
         ctx.restore();
       }
     }
@@ -671,6 +669,7 @@
     function draw() {
       if (!ctx) return;
       ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = synthwaveMode ? "#1e0b36" : "#241b3d";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -682,13 +681,13 @@
       ctx.scale(viewScale, viewScale);
 
       ctx.fillStyle = synthwaveMode ? "#3b0764" : "#334155";
-      ctx.fillRect(-LOGICAL_W, GROUND_Y, LOGICAL_W * 3, LOGICAL_H * 2);
+      ctx.fillRect(0, GROUND_Y, LOGICAL_W, LOGICAL_H - GROUND_Y);
 
       ctx.strokeStyle = synthwaveMode ? "#ff007f" : "#e2e8f0";
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(-LOGICAL_W, GROUND_Y);
-      ctx.lineTo(LOGICAL_W * 2, GROUND_Y);
+      ctx.moveTo(0, GROUND_Y);
+      ctx.lineTo(LOGICAL_W, GROUND_Y);
       ctx.stroke();
 
       drawHelicopter(tick * 0.42, tick * 0.08);
@@ -698,215 +697,10 @@
 
       if (gameOver && explosion.particles.length === 0 && explosion.flashAlpha === 0) {
         ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
-        ctx.fillRect(-LOGICAL_W, 0, LOGICAL_W * 3, LOGICAL_H);
+        ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
         ctx.fillStyle = "#f8fafc";
         ctx.font = "bold 28px system-ui, sans-serif";
         ctx.textAlign = "center";
         ctx.fillText("Orelha causou o acidente! Toque para reiniciar", LOGICAL_W / 2, LOGICAL_H / 2);
       }
       ctx.restore();
-    }
-
-    function update() {
-      try {
-        if (!ctx) return;
-        tick++;
-        if (invulnFrames > 0) invulnFrames--;
-
-        if (gameOver) {
-          updateExplosion();
-        } else {
-          stepAccumulator += obstacle.speed * 0.16;
-          if (stepAccumulator >= 1) {
-            const gained = Math.floor(stepAccumulator);
-            stepAccumulator -= gained;
-            score += gained;
-            scoreEl.textContent = String(score);
-
-            const milestone = Math.floor(score / 100);
-            if (milestone > lastMilestone) {
-              lastMilestone = milestone;
-              pulseScore();
-            }
-
-            const nextSynth = milestone % 2 === 1;
-            if (nextSynth !== synthwaveMode) {
-              synthwaveMode = nextSynth;
-              syncModeBadge();
-            }
-          }
-
-          if (!player.grounded) {
-            player.vy += 0.66;
-            player.y += player.vy;
-            if (player.y >= GROUND_Y - player.h) {
-              player.y = GROUND_Y - player.h;
-              player.vy = 0;
-              player.grounded = true;
-            }
-          }
-
-          obstacle.x -= obstacle.speed;
-          const totalW = getObstacleTotalWidth();
-          if (obstacle.x < -totalW) {
-            obstacle.speed = Math.min(12.8, obstacle.speed + 0.18);
-
-            const previousClusterX = obstacle.x;
-            obstacle.x = LOGICAL_W + 120;
-            rollBreakCluster();
-            obstacle.x = Math.max(LOGICAL_W + 120, previousClusterX + totalW + 260 + Math.random() * 140);
-
-            if (!heli.active && score >= 20 && Math.random() < 0.55) {
-              spawnHeli();
-            }
-          }
-
-          if (heli.active) {
-            heli.x -= heli.speed;
-            if (heli.x < -heli.w) {
-              heli.active = false;
-            }
-          }
-
-          if (invulnFrames === 0) {
-            const pBox = {
-              left: player.x + 18,
-              right: player.x + player.w - 18,
-              top: player.y + 10,
-              bottom: player.y + player.h - 6
-            };
-
-            let hitBreak = false;
-            for (let i = 0; i < obstacle.count; i++) {
-              const h = obstacle.heights[i] || 68;
-              const bx = obstacle.x + i * (obstacle.unitW + obstacle.gap);
-              const obsBox = {
-                left: bx + 16,
-                right: bx + obstacle.unitW - 16,
-                top: GROUND_Y - h + 12,
-                bottom: GROUND_Y - 4
-              };
-              if (overlaps(pBox, obsBox)) {
-                hitBreak = true;
-                break;
-              }
-            }
-
-            const heliBox = {
-              left: heli.x + 18,
-              right: heli.x + heli.w - 18,
-              top: heli.y + 12,
-              bottom: heli.y + heli.h - 10
-            };
-
-            if (hitBreak || (heli.active && overlaps(pBox, heliBox))) {
-              triggerGameOver();
-            }
-          }
-        }
-        draw();
-      } catch (err) {
-        showErr(err && err.message ? err.message : String(err));
-      }
-      requestAnimationFrame(update);
-    }
-
-    const resetBtn = document.getElementById("resetBtn");
-    const nextTrackBtn = document.getElementById("nextTrackBtn");
-    const jumpBtn = document.getElementById("jumpBtn");
-    const duckBtn = document.getElementById("duckBtn");
-
-    function lockGestures(el) {
-      el.addEventListener("contextmenu", (e) => e.preventDefault());
-      el.addEventListener("selectstart", (e) => e.preventDefault());
-      el.addEventListener("dragstart", (e) => e.preventDefault());
-    }
-    [resetBtn, nextTrackBtn, jumpBtn, duckBtn, canvas].forEach(lockGestures);
-
-    resetBtn.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      resetBtn.classList.add("active-press");
-      restart();
-    });
-    const releaseReset = () => resetBtn.classList.remove("active-press");
-    resetBtn.addEventListener("pointerup", releaseReset);
-    resetBtn.addEventListener("pointercancel", releaseReset);
-    resetBtn.addEventListener("pointerleave", releaseReset);
-
-    nextTrackBtn.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      nextTrackBtn.classList.add("active-press");
-      audioBlockedByMissingFiles = false;
-      audioFailures = 0;
-      loadTrack(trackIndex + 1, true);
-    });
-    const releaseNext = () => nextTrackBtn.classList.remove("active-press");
-    nextTrackBtn.addEventListener("pointerup", releaseNext);
-    nextTrackBtn.addEventListener("pointercancel", releaseNext);
-    nextTrackBtn.addEventListener("pointerleave", releaseNext);
-
-    jumpBtn.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      jumpBtn.classList.add("active-press");
-      jump();
-    });
-    const releaseJump = () => jumpBtn.classList.remove("active-press");
-    jumpBtn.addEventListener("pointerup", releaseJump);
-    jumpBtn.addEventListener("pointercancel", releaseJump);
-    jumpBtn.addEventListener("pointerleave", releaseJump);
-
-    let duckPointerId = null;
-    duckBtn.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      duckPointerId = e.pointerId;
-      duckBtn.setPointerCapture?.(e.pointerId);
-      duckBtn.classList.add("active-press");
-      setDuck(true);
-    });
-    function releaseDuck(e) {
-      if (duckPointerId !== null && e && e.pointerId !== undefined && e.pointerId !== duckPointerId) return;
-      if (duckPointerId !== null && duckBtn.hasPointerCapture?.(duckPointerId)) {
-        duckBtn.releasePointerCapture(duckPointerId);
-      }
-      duckPointerId = null;
-      duckBtn.classList.remove("active-press");
-      setDuck(false);
-    }
-    duckBtn.addEventListener("pointerup", releaseDuck);
-    duckBtn.addEventListener("pointercancel", releaseDuck);
-    duckBtn.addEventListener("lostpointercapture", releaseDuck);
-
-    canvas.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      jump();
-    });
-
-    window.addEventListener("keydown", (e) => {
-      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
-        e.preventDefault();
-        jumpBtn.classList.add("active-press");
-        jump();
-      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
-        e.preventDefault();
-        duckBtn.classList.add("active-press");
-        setDuck(true);
-      }
-    });
-    window.addEventListener("keyup", (e) => {
-      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
-        jumpBtn.classList.remove("active-press");
-      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
-        duckBtn.classList.remove("active-press");
-        setDuck(false);
-      }
-    });
-
-    rollBreakCluster();
-    syncModeBadge();
-    loadTrack(0, false);
-    resizeCanvasToStage();
-    draw();
-    requestAnimationFrame(update);
-  </script>
-</body>
-</html>
