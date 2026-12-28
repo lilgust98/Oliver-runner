@@ -501,11 +501,18 @@
       speed: 7.6
     };
 
+    function getClusterSafeEnd() {
+      return obstacle.x + getObstacleTotalWidth();
+    }
+
     function spawnHeli() {
+      const clusterEnd = getClusterSafeEnd();
+      // Só spawna se o cluster já estiver passando/saindo da tela para não atravessar os breaks
+      if (obstacle.x < LOGICAL_W + 80 && clusterEnd > -40) return;
+
       const lane = HELI_LANES[Math.floor(Math.random() * HELI_LANES.length)];
       heli.active = true;
-      const clusterEnd = Math.max(0, obstacle.x) + getObstacleTotalWidth();
-      heli.x = Math.max(LOGICAL_W + 220, clusterEnd + 560);
+      heli.x = Math.max(LOGICAL_W + 240, clusterEnd + 260);
       heli.y = lane;
       heli.speed = Math.min(13.8, obstacle.speed + 1.0);
     }
@@ -709,7 +716,8 @@
       obstacle.x -= obstacle.speed;
       if (obstacle.x + getObstacleTotalWidth() < -60) {
         rollBreakCluster();
-        obstacle.x = LOGICAL_W + 140 + Math.random() * 220;
+        const minSafeX = heli.active ? heli.x + heli.w + 260 : LOGICAL_W + 140;
+        obstacle.x = Math.max(minSafeX, LOGICAL_W + 140 + Math.random() * 220);
       }
 
       // Helicóptero
@@ -718,6 +726,12 @@
       }
       if (heli.active) {
         heli.x -= heli.speed;
+        const clusterStart = obstacle.x - 40;
+        const clusterEnd = obstacle.x + getObstacleTotalWidth() + 40;
+        const crossesCluster = heli.x + heli.w > clusterStart && heli.x < clusterEnd;
+        if (crossesCluster && heli.x > obstacle.x) {
+          heli.x = clusterEnd + 40;
+        }
         if (heli.x + heli.w < -80) {
           heli.active = false;
         }
