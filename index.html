@@ -8,6 +8,7 @@
     * {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
+      -webkit-user-drag: none;
     }
     html, body {
       margin: 0;
@@ -15,12 +16,14 @@
       width: 100%;
       height: 100dvh;
       overflow: hidden;
+      overscroll-behavior: none;
       background: #0f172a;
       color: #f8fafc;
       font-family: system-ui, -apple-system, sans-serif;
       -webkit-user-select: none;
       user-select: none;
       -webkit-touch-callout: none;
+      touch-action: none;
     }
     .app {
       width: 100%;
@@ -75,7 +78,7 @@
       width: 100%;
       height: 100%;
       min-height: 200px;
-      background: #0f172a;
+      background: #241b3d;
       border: 2px solid #38bdf8;
       border-radius: 18px;
       overflow: hidden;
@@ -85,7 +88,7 @@
       width: 100%;
       height: 100%;
       display: block;
-      background: #0f172a;
+      background: #241b3d;
       touch-action: none;
       -webkit-touch-callout: none;
     }
@@ -180,6 +183,7 @@
     }
     window.addEventListener("error", (e) => showErr(e.message || "erro desconhecido"));
     window.addEventListener("unhandledrejection", (e) => showErr(String(e.reason || "promessa rejeitada")));
+    window.addEventListener("contextmenu", (e) => e.preventDefault(), { capture: true });
 
     const PLAYLIST = ["life-goes-on.mp3", "faixa-2.mp3", "faixa-3.mp3"];
     const audio = new Audio();
@@ -281,7 +285,9 @@
         trackLabel.textContent = "Sem MP3 na raiz";
         return;
       }
-      loadTrack(trackIndex + 1, !audio.paused);
+      trackIndex = (trackIndex + 1) % PLAYLIST.length;
+      audio.src = "./" + PLAYLIST[trackIndex];
+      trackLabel.textContent = PLAYLIST[trackIndex];
     });
 
     function loadSprite(path) {
@@ -496,17 +502,29 @@
       active: false,
       x: LOGICAL_W + 560,
       y: 178,
+      currentY: 178,
       w: 124,
       h: 60,
       speed: 7.6
     };
 
+    function canSpawnHeliSafely() {
+      if (heli.active) return false;
+      const obsStart = obstacle.x;
+      const obsEnd = obstacle.x + getObstacleTotalWidth();
+      const spawnX = Math.max(LOGICAL_W + 220, obsEnd + 560);
+      const overlapsClusterX = spawnX < obsEnd + 460 && spawnX + heli.w > obsStart - 220;
+      return !overlapsClusterX;
+    }
+
     function spawnHeli() {
+      if (!canSpawnHeliSafely()) return;
       const lane = HELI_LANES[Math.floor(Math.random() * HELI_LANES.length)];
+      const obsEnd = obstacle.x + getObstacleTotalWidth();
       heli.active = true;
-      const clusterEnd = Math.max(0, obstacle.x) + getObstacleTotalWidth();
-      heli.x = Math.max(LOGICAL_W + 220, clusterEnd + 560);
+      heli.x = Math.max(LOGICAL_W + 220, obsEnd + 560);
       heli.y = lane;
+      heli.currentY = lane;
       heli.speed = Math.min(13.8, obstacle.speed + 1.0);
     }
 
@@ -555,7 +573,7 @@
       if (player.grounded) {
         player.ducking = false;
         syncPlayerSize();
-        player.vy = -14.2;
+        player.vy = -17.6;
         player.grounded = false;
       }
     }
@@ -565,319 +583,3 @@
       player.ducking = Boolean(active && player.grounded);
       syncPlayerSize();
     }
-
-    function restart() {
-      score = 0;
-      lastMilestone = 0;
-      stepAccumulator = 0;
-      gameOver = false;
-      explosionTriggered = false;
-      explosion.particles = [];
-      explosion.ringRadius = 0;
-      explosion.ringAlpha = 0;
-      explosion.flashAlpha = 0;
-      explosion.shakeTimer = 0;
-      invulnFrames = 90;
-      synthwaveMode = false;
-      syncModeBadge();
-      obstacle.speed = 6.6;
-      rollBreakCluster();
-      obstacle.x = LOGICAL_W + 180;
-      heli.active = false;
-      heli.x = LOGICAL_W + 560;
-      player.ducking = false;
-      player.w = STAND_W;
-      player.h = STAND_H;
-      player.y = GROUND_Y - STAND_H;
-      player.vy = 0;
-      player.grounded = true;
-      scoreEl.classList.remove("score-blink");
-      scoreEl.textContent = "0";
-      ensureAudioPlaying();
-    }
-
-    function drawOliver(legLeft) {
-      if (!ctx) return;
-      if (!gameOver && invulnFrames > 0 && Math.floor(tick / 4) % 2 === 0) return;
-
-      const sprite = gameOver
-        ? sprites.crash
-        : !player.grounded
-          ? sprites.jump
-          : player.ducking
-            ? sprites.duck
-            : (legLeft ? sprites.runA : sprites.runB);
-
-      if (isReady(sprite)) {
-        ctx.drawImage(sprite, player.x, player.y, player.w, player.h);
-        return;
-      }
-      ctx.save();
-      ctx.fillStyle = gameOver ? "#ef4444" : "#38bdf8";
-      ctx.fillRect(player.x + 8, player.y + 12, player.w - 16, player.h - 12);
-      ctx.restore();
-    }
-
-    function drawBreakCluster(phase) {
-      if (!ctx) return;
-      for (let i = 0; i < obstacle.count; i++) {
-        const h = obstacle.heights[i] || 68;
-        const bx = obstacle.x + i * (obstacle.unitW + obstacle.gap);
-        const topY = GROUND_Y - h;
-
-        if (isReady(sprites.breakA)) {
-          ctx.drawImage(sprites.breakA, bx, topY, obstacle.unitW, h);
-        } else {
-          ctx.save();
-          const bob = Math.abs(Math.sin(phase + i * 0.6)) * 3;
-          ctx.fillStyle = "#22d3ee";
-          ctx.fillRect(bx + 10, topY + 24 - bob, obstacle.unitW - 20, h - 24);
-          ctx.fillStyle = "#fed7aa";
-          ctx.beginPath();
-          ctx.arc(bx + obstacle.unitW / 2, topY + 15 - bob, 11, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
-      }
-    }
-
-    function drawHelicopter(rotorPhase, bob) {
-      if (!ctx || !heli.active) return;
-      const frames = [sprites.heliA, sprites.heliB, sprites.heliC];
-      const frame = frames[Math.floor(rotorPhase) % frames.length];
-      const hy = heli.y + Math.sin(bob) * 3;
-      if (isReady(frame)) {
-        ctx.drawImage(frame, heli.x, hy, heli.w, heli.h);
-        return;
-      }
-      ctx.save();
-      ctx.fillStyle = "#f59e0b";
-      ctx.fillRect(heli.x + 12, hy + 16, 70, 28);
-      ctx.fillStyle = "#ef4444";
-      ctx.fillRect(heli.x + 82, hy + 22, 34, 10);
-      ctx.fillStyle = "#ffffff";
-      ctx.fillRect(heli.x + 6, hy + 5, 90, 6);
-      ctx.restore();
-    }
-
-    function overlaps(a, b) {
-      return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
-    }
-
-    function update() {
-      tick++;
-      if (gameOver) {
-        updateExplosion();
-        return;
-      }
-
-      if (invulnFrames > 0) invulnFrames--;
-
-      // Física do jogador
-      if (!player.grounded) {
-        player.vy += 0.72;
-        player.y += player.vy;
-        if (player.y >= GROUND_Y - player.h) {
-          player.y = GROUND_Y - player.h;
-          player.vy = 0;
-          player.grounded = true;
-          syncPlayerSize();
-        }
-      } else {
-        syncPlayerSize();
-      }
-
-      // Velocidade e pontuação
-      obstacle.speed = Math.min(13.2, 6.6 + score * 0.025);
-      stepAccumulator += obstacle.speed * 0.08;
-      if (stepAccumulator >= 1) {
-        const inc = Math.floor(stepAccumulator);
-        stepAccumulator -= inc;
-        score += inc;
-        scoreEl.textContent = String(score);
-
-        const milestone = Math.floor(score / 100);
-        if (milestone > lastMilestone) {
-          lastMilestone = milestone;
-          pulseScore();
-          synthwaveMode = milestone % 2 === 1;
-          syncModeBadge();
-        }
-      }
-
-      // Obstáculo de solo
-      obstacle.x -= obstacle.speed;
-      if (obstacle.x + getObstacleTotalWidth() < -60) {
-        rollBreakCluster();
-        obstacle.x = LOGICAL_W + 140 + Math.random() * 220;
-      }
-
-      // Helicóptero
-      if (!heli.active && score >= 18 && tick % 260 === 0 && Math.random() < 0.65) {
-        spawnHeli();
-      }
-      if (heli.active) {
-        heli.x -= heli.speed;
-        if (heli.x + heli.w < -80) {
-          heli.active = false;
-        }
-      }
-
-      // Colisões com margem de tolerância
-      if (invulnFrames === 0) {
-        const pBox = {
-          left: player.x + 12,
-          right: player.x + player.w - 12,
-          top: player.y + 8,
-          bottom: player.y + player.h - 6
-        };
-
-        for (let i = 0; i < obstacle.count; i++) {
-          const h = obstacle.heights[i] || 68;
-          const bx = obstacle.x + i * (obstacle.unitW + obstacle.gap);
-          const oBox = {
-            left: bx + 10,
-            right: bx + obstacle.unitW - 10,
-            top: GROUND_Y - h + 8,
-            bottom: GROUND_Y
-          };
-          if (overlaps(pBox, oBox)) {
-            triggerGameOver();
-            return;
-          }
-        }
-
-        if (heli.active) {
-          const hBox = {
-            left: heli.x + 14,
-            right: heli.x + heli.w - 14,
-            top: heli.y + 10,
-            bottom: heli.y + heli.h - 8
-          };
-          if (overlaps(pBox, hBox)) {
-            triggerGameOver();
-            return;
-          }
-        }
-      }
-    }
-
-    function draw() {
-      if (!ctx) return;
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = synthwaveMode ? "#1e0b36" : "#0f172a";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      const shakeMag = explosion.shakeTimer > 0 ? explosion.shakeTimer * 0.75 : 0;
-      const shakeX = shakeMag > 0 ? (Math.random() * 2 - 1) * shakeMag : 0;
-      const shakeY = shakeMag > 0 ? (Math.random() * 2 - 1) * shakeMag : 0;
-
-      ctx.translate(viewOffsetX + shakeX, viewOffsetY + shakeY);
-      ctx.scale(viewScale, viewScale);
-
-      ctx.fillStyle = synthwaveMode ? "#3b0764" : "#334155";
-      ctx.fillRect(0, GROUND_Y, LOGICAL_W, LOGICAL_H - GROUND_Y);
-
-      ctx.strokeStyle = synthwaveMode ? "#ff007f" : "#e2e8f0";
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(0, GROUND_Y);
-      ctx.lineTo(LOGICAL_W, GROUND_Y);
-      ctx.stroke();
-
-      drawHelicopter(tick * 0.42, tick * 0.08);
-      drawOliver(Math.floor(tick / 8) % 2 === 0);
-      drawBreakCluster(tick * 0.18);
-      drawExplosion();
-
-      if (gameOver && explosion.particles.length === 0 && explosion.flashAlpha === 0) {
-        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
-        ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
-        ctx.fillStyle = "#f8fafc";
-        ctx.font = "bold 28px system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("Orelha causou o acidente! Toque para reiniciar", LOGICAL_W / 2, LOGICAL_H / 2);
-      }
-      ctx.restore();
-    }
-
-    function loop() {
-      update();
-      draw();
-      rafId = requestAnimationFrame(loop);
-    }
-
-    // Controles de botões e teclado
-    const resetBtn = document.getElementById("resetBtn");
-    const nextTrackBtn = document.getElementById("nextTrackBtn");
-    const jumpBtn = document.getElementById("jumpBtn");
-    const duckBtn = document.getElementById("duckBtn");
-
-    resetBtn.addEventListener("click", restart);
-    nextTrackBtn.addEventListener("click", () => {
-      audioBlockedByMissingFiles = false;
-      audioFailures = 0;
-      loadTrack(trackIndex + 1, true);
-    });
-
-    function bindHoldButton(btn, onDown, onUp) {
-      btn.addEventListener("pointerdown", (e) => {
-        e.preventDefault();
-        btn.classList.add("active-press");
-        onDown();
-      });
-      const release = () => {
-        btn.classList.remove("active-press");
-        if (onUp) onUp();
-      };
-      btn.addEventListener("pointerup", release);
-      btn.addEventListener("pointercancel", release);
-      btn.addEventListener("pointerleave", release);
-    }
-
-    bindHoldButton(jumpBtn, jump, null);
-    bindHoldButton(duckBtn, () => setDuck(true), () => setDuck(false));
-
-    canvas.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      if (gameOver && explosion.particles.length === 0 && explosion.flashAlpha === 0) {
-        restart();
-      } else {
-        jump();
-      }
-    });
-
-    window.addEventListener("keydown", (e) => {
-      if (e.repeat) return;
-      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
-        e.preventDefault();
-        jumpBtn.classList.add("active-press");
-        jump();
-      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
-        e.preventDefault();
-        duckBtn.classList.add("active-press");
-        setDuck(true);
-      } else if (e.code === "KeyR") {
-        restart();
-      }
-    });
-
-    window.addEventListener("keyup", (e) => {
-      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
-        jumpBtn.classList.remove("active-press");
-      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
-        duckBtn.classList.remove("active-press");
-        setDuck(false);
-      }
-    });
-
-    // Inicialização
-    resizeCanvasToStage();
-    syncModeBadge();
-    loadTrack(0, false);
-    if (rafId) cancelAnimationFrame(rafId);
-    loop();
-  </script>
-</body>
-</html>
