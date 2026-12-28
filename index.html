@@ -16,7 +16,7 @@
       align-items: center;
       justify-content: flex-start;
       min-height: 100dvh;
-      gap: 10px;
+      gap: 12px;
       padding: 12px;
     }
     .hud {
@@ -26,36 +26,54 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 12px;
       background: #1e293b;
-      padding: 12px 14px;
-      border-radius: 12px;
-      font-size: 14px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      font-size: 15px;
     }
-    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    .stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
     button {
       background: #38bdf8;
       color: #0f172a;
       border: 0;
-      border-radius: 10px;
-      padding: 10px 14px;
-      font-weight: 700;
-      font-size: 14px;
+      border-radius: 12px;
+      padding: 12px 16px;
+      font-weight: 800;
+      font-size: 15px;
       cursor: pointer;
       touch-action: manipulation;
+      user-select: none;
     }
-    button.secondary { background: #334155; color: #f8fafc; }
+    button.secondary {
+      background: #334155;
+      color: #f8fafc;
+    }
     canvas {
       width: 100%;
       max-width: 900px;
       height: auto;
       aspect-ratio: 900 / 320;
-      border-radius: 12px;
+      border-radius: 14px;
       background: #1a1528;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
       touch-action: manipulation;
     }
-    .hint { font-size: 12px; color: #94a3b8; text-align: center; }
+    .hint {
+      font-size: 13px;
+      color: #94a3b8;
+      text-align: center;
+    }
     #errBox {
       display: none;
       width: 100%;
@@ -63,19 +81,34 @@
       background: #450a0a;
       color: #fecaca;
       border: 1px solid #ef4444;
-      border-radius: 10px;
-      padding: 10px 12px;
-      font-size: 12px;
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 13px;
       white-space: pre-wrap;
     }
-    @media (max-width: 640px) {
-      .hud { flex-direction: column; align-items: stretch; }
+    @media (max-width: 680px) {
+      .hud {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 16px;
+        gap: 14px;
+        font-size: 17px;
+      }
+      .stats {
+        justify-content: space-between;
+        font-size: 17px;
+      }
       .controls {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 8px;
+        gap: 10px;
       }
-      button { width: 100%; padding: 13px 10px; font-size: 15px; }
+      button {
+        width: 100%;
+        padding: 16px 12px;
+        font-size: 17px;
+        border-radius: 14px;
+      }
     }
   </style>
 </head>
@@ -83,9 +116,9 @@
   <div id="errBox"></div>
 
   <div class="hud">
-    <div>
-      <strong>Pontos:</strong> <span id="score">0</span> ·
-      <strong>Faixa:</strong> <span id="trackLabel">life-goes-on.mp3 (toque p/ som)</span>
+    <div class="stats">
+      <div><strong>Pontos:</strong> <span id="score">0</span></div>
+      <div><strong>Faixa:</strong> <span id="trackLabel">life-goes-on.mp3</span></div>
     </div>
     <div class="controls">
       <button id="jumpBtn" type="button">SALTAR</button>
@@ -96,7 +129,7 @@
   </div>
 
   <canvas id="game" width="900" height="320"></canvas>
-  <div class="hint">Espaço / W / Seta Cima: saltar · Seta Baixo: abaixar · Toque no canvas para iniciar/saltar</div>
+  <div class="hint">Espaço / W / Cima: saltar · S / Baixo: abaixar · Segure ABAIXAR para desviar do helicóptero</div>
 
   <script>
     const errBox = document.getElementById("errBox");
@@ -135,7 +168,7 @@
     audio.addEventListener("error", () => {
       audioFailures++;
       if (audioFailures >= PLAYLIST.length) {
-        trackLabel.textContent = "Nenhum MP3 encontrado na raiz";
+        trackLabel.textContent = "Nenhum MP3 encontrado";
         return;
       }
       loadTrack(trackIndex + 1, true);
@@ -166,7 +199,7 @@
 
     const GROUND_Y = 268;
     const STAND_H = 56;
-    const DUCK_H = 36;
+    const DUCK_H = 34;
 
     let synthwaveMode = false;
     let score = 0;
@@ -188,8 +221,30 @@
       x: canvas.width + 240,
       w: 48,
       h: 44,
-      speed: 6.0
+      speed: 6.2
     };
+
+    // Alturas estilo pterodáctilo do Dino:
+    // - 224: exige ABAIXAR (passa raspando por cima do Oliver em pé? Não, pega em pé e desvia abaixado)
+    // - 196: exige ABAIXAR ou salto alto
+    // - 155: passa por cima do Oliver abaixado e pode pegar no salto
+    const HELI_LANES = [222, 194, 152];
+    const heli = {
+      active: false,
+      x: canvas.width + 320,
+      y: 194,
+      w: 78,
+      h: 38,
+      speed: 7.4
+    };
+
+    function spawnHeli() {
+      const lane = HELI_LANES[Math.floor(Math.random() * HELI_LANES.length)];
+      heli.active = true;
+      heli.x = Math.max(canvas.width + 180, obstacle.x + 420);
+      heli.y = lane;
+      heli.speed = Math.min(13.5, obstacle.speed + 1.1);
+    }
 
     function syncPlayerHeight() {
       const targetH = player.ducking && player.grounded ? DUCK_H : STAND_H;
@@ -220,7 +275,7 @@
       if (player.grounded) {
         player.ducking = false;
         syncPlayerHeight();
-        player.vy = -12.8;
+        player.vy = -13.0;
         player.grounded = false;
       }
     }
@@ -236,8 +291,10 @@
       gameOver = false;
       invulnFrames = 90;
       synthwaveMode = false;
-      obstacle.x = canvas.width + 260;
-      obstacle.speed = 6.0;
+      obstacle.x = canvas.width + 240;
+      obstacle.speed = 6.2;
+      heli.active = false;
+      heli.x = canvas.width + 520;
       player.ducking = false;
       player.h = STAND_H;
       player.y = GROUND_Y - STAND_H;
@@ -263,10 +320,6 @@
       ctx.save();
       ctx.fillStyle = gameOver ? "#ef4444" : "#38bdf8";
       ctx.fillRect(player.x + 6, player.y + 10, player.w - 12, player.h - 10);
-      ctx.fillStyle = "#fed7aa";
-      ctx.beginPath();
-      ctx.arc(player.x + player.w / 2, player.y + 10, 9, 0, Math.PI * 2);
-      ctx.fill();
       ctx.restore();
     }
 
@@ -284,25 +337,30 @@
       ctx.beginPath();
       ctx.arc(obstacle.x + obstacle.w / 2, topY + 12 - bob, 8, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#f97316";
-      ctx.fillRect(obstacle.x + 14, topY + 3 - bob, obstacle.w - 28, 5);
       ctx.restore();
     }
 
-    function drawHelicopter(x, y, rotorPhase, bob) {
+    function drawHelicopter(rotorPhase, bob) {
+      if (!heli.active) return;
       const frames = [sprites.heliA, sprites.heliB, sprites.heliC];
       const frame = frames[Math.floor(rotorPhase) % frames.length];
-      const hy = y + Math.sin(bob) * 3;
+      const hy = heli.y + Math.sin(bob) * 2.5;
       if (isReady(frame)) {
-        ctx.drawImage(frame, x, hy, 78, 38);
+        ctx.drawImage(frame, heli.x, hy, heli.w, heli.h);
         return;
       }
       ctx.save();
       ctx.fillStyle = "#f59e0b";
-      ctx.fillRect(x + 8, hy + 10, 40, 18);
+      ctx.fillRect(heli.x + 8, hy + 10, 44, 18);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(heli.x + 52, hy + 14, 22, 6);
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(x + 4, hy + 3, 52, 4);
+      ctx.fillRect(heli.x + 4, hy + 3, 56, 4);
       ctx.restore();
+    }
+
+    function overlaps(a, b) {
+      return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
     }
 
     function draw() {
@@ -319,9 +377,7 @@
       ctx.lineTo(canvas.width, GROUND_Y);
       ctx.stroke();
 
-      const heliX = canvas.width - ((tick * 0.65) % (canvas.width + 140));
-      drawHelicopter(heliX, 72, tick * 0.35, tick * 0.06);
-
+      drawHelicopter(tick * 0.42, tick * 0.08);
       drawOliver(Math.floor(tick / 8) % 2 === 0);
       drawBreakInfluencer(tick * 0.18);
 
@@ -354,24 +410,49 @@
           obstacle.x -= obstacle.speed;
           if (obstacle.x < -obstacle.w) {
             obstacle.x = Math.max(canvas.width + 180, player.x + 560) + Math.random() * 180;
-            obstacle.speed = Math.min(12.0, obstacle.speed + 0.18);
+            obstacle.speed = Math.min(12.2, obstacle.speed + 0.18);
             score += 1;
             scoreEl.textContent = String(score);
             synthwaveMode = score > 0 && score % 10 === 0;
+
+            if (!heli.active && score >= 2 && Math.random() < 0.65) {
+              spawnHeli();
+            }
+          }
+
+          if (heli.active) {
+            heli.x -= heli.speed;
+            if (heli.x < -heli.w) {
+              heli.active = false;
+              score += 1;
+              scoreEl.textContent = String(score);
+              synthwaveMode = score > 0 && score % 10 === 0;
+            }
           }
 
           if (invulnFrames === 0) {
-            const pLeft = player.x + 12;
-            const pRight = player.x + player.w - 12;
-            const pTop = player.y + 6;
-            const pBottom = player.y + player.h - 4;
+            const pBox = {
+              left: player.x + 12,
+              right: player.x + player.w - 12,
+              top: player.y + 6,
+              bottom: player.y + player.h - 4
+            };
 
-            const oTop = GROUND_Y - obstacle.h;
-            const oLeft = obstacle.x + 14;
-            const oRight = obstacle.x + obstacle.w - 14;
-            const oBottom = GROUND_Y - 2;
+            const obsBox = {
+              left: obstacle.x + 14,
+              right: obstacle.x + obstacle.w - 14,
+              top: GROUND_Y - obstacle.h + 8,
+              bottom: GROUND_Y - 2
+            };
 
-            if (pRight > oLeft && pLeft < oRight && pBottom > oTop + 8 && pTop < oBottom) {
+            const heliBox = {
+              left: heli.x + 12,
+              right: heli.x + heli.w - 12,
+              top: heli.y + 8,
+              bottom: heli.y + heli.h - 6
+            };
+
+            if (overlaps(pBox, obsBox) || (heli.active && overlaps(pBox, heliBox))) {
               gameOver = true;
             }
           }
@@ -386,6 +467,7 @@
     document.getElementById("jumpBtn").addEventListener("click", jump);
     document.getElementById("duckBtn").addEventListener("pointerdown", () => setDuck(true));
     document.getElementById("duckBtn").addEventListener("pointerup", () => setDuck(false));
+    document.getElementById("duckBtn").addEventListener("pointercancel", () => setDuck(false));
     document.getElementById("duckBtn").addEventListener("pointerleave", () => setDuck(false));
     document.getElementById("nextBtn").addEventListener("click", () => loadTrack(trackIndex + 1, true));
     document.getElementById("restartBtn").addEventListener("click", restart);
