@@ -218,21 +218,47 @@
     };
 
     const obstacle = {
-      x: canvas.width + 240,
-      w: 48,
-      h: 44,
-      speed: 6.2
+      x: canvas.width + 180,
+      unitW: 44,
+      gap: 4,
+      count: 1,
+      heights: [44],
+      speed: 6.4
     };
 
-    // Alturas estilo pterodáctilo do Dino:
-    // - 224: exige ABAIXAR (passa raspando por cima do Oliver em pé? Não, pega em pé e desvia abaixado)
-    // - 196: exige ABAIXAR ou salto alto
-    // - 155: passa por cima do Oliver abaixado e pode pegar no salto
-    const HELI_LANES = [222, 194, 152];
+    function getObstacleTotalWidth() {
+      return obstacle.count * obstacle.unitW + (obstacle.count - 1) * obstacle.gap;
+    }
+
+    function rollBreakCluster() {
+      const r = Math.random();
+      let count = 1;
+      if (score >= 6 && r < 0.14) count = 4;
+      else if (score >= 3 && r < 0.38) count = 3;
+      else if (r < 0.72) count = 2;
+
+      obstacle.count = count;
+      obstacle.heights = Array.from({ length: count }, () =>
+        Math.round(38 + Math.random() * 12)
+      );
+    }
+
+    function nextObstacleGap() {
+      const baseGap = 240 + obstacle.count * 26;
+      const speedBonus = Math.min(130, (obstacle.speed - 6.4) * 22);
+      const jitter = Math.random() * 150;
+      return Math.max(canvas.width + 120, obstacle.x + getObstacleTotalWidth() + baseGap + speedBonus + jitter);
+    }
+
+    // Faixas do helicóptero estilo Dino:
+    // - 212: exige ABAIXAR (ou salto bem calculado)
+    // - 178: faixa intermediária
+    // - 138: alta, dá para passar correndo por baixo
+    const HELI_LANES = [212, 178, 138];
     const heli = {
       active: false,
-      x: canvas.width + 320,
-      y: 194,
+      x: canvas.width + 560,
+      y: 178,
       w: 78,
       h: 38,
       speed: 7.4
@@ -241,9 +267,10 @@
     function spawnHeli() {
       const lane = HELI_LANES[Math.floor(Math.random() * HELI_LANES.length)];
       heli.active = true;
-      heli.x = Math.max(canvas.width + 180, obstacle.x + 420);
+      const clusterEnd = obstacle.x + getObstacleTotalWidth();
+      heli.x = Math.max(canvas.width + 180, clusterEnd + 460);
       heli.y = lane;
-      heli.speed = Math.min(13.5, obstacle.speed + 1.1);
+      heli.speed = Math.min(13.5, obstacle.speed + 1.0);
     }
 
     function syncPlayerHeight() {
@@ -275,7 +302,7 @@
       if (player.grounded) {
         player.ducking = false;
         syncPlayerHeight();
-        player.vy = -13.0;
+        player.vy = -13.2;
         player.grounded = false;
       }
     }
@@ -291,10 +318,11 @@
       gameOver = false;
       invulnFrames = 90;
       synthwaveMode = false;
-      obstacle.x = canvas.width + 240;
-      obstacle.speed = 6.2;
+      obstacle.speed = 6.4;
+      rollBreakCluster();
+      obstacle.x = canvas.width + 180;
       heli.active = false;
-      heli.x = canvas.width + 520;
+      heli.x = canvas.width + 560;
       player.ducking = false;
       player.h = STAND_H;
       player.y = GROUND_Y - STAND_H;
@@ -323,21 +351,26 @@
       ctx.restore();
     }
 
-    function drawBreakInfluencer(phase) {
-      const topY = GROUND_Y - obstacle.h;
-      if (isReady(sprites.breakA)) {
-        ctx.drawImage(sprites.breakA, obstacle.x, topY, obstacle.w, obstacle.h);
-        return;
+    function drawBreakCluster(phase) {
+      for (let i = 0; i < obstacle.count; i++) {
+        const h = obstacle.heights[i] || 44;
+        const bx = obstacle.x + i * (obstacle.unitW + obstacle.gap);
+        const topY = GROUND_Y - h;
+
+        if (isReady(sprites.breakA)) {
+          ctx.drawImage(sprites.breakA, bx, topY, obstacle.unitW, h);
+        } else {
+          ctx.save();
+          const bob = Math.abs(Math.sin(phase + i * 0.6)) * 2;
+          ctx.fillStyle = "#22d3ee";
+          ctx.fillRect(bx + 8, topY + 18 - bob, obstacle.unitW - 16, h - 18);
+          ctx.fillStyle = "#fed7aa";
+          ctx.beginPath();
+          ctx.arc(bx + obstacle.unitW / 2, topY + 12 - bob, 7.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
       }
-      ctx.save();
-      const bob = Math.abs(Math.sin(phase)) * 2;
-      ctx.fillStyle = "#22d3ee";
-      ctx.fillRect(obstacle.x + 10, topY + 18 - bob, obstacle.w - 20, obstacle.h - 18);
-      ctx.fillStyle = "#fed7aa";
-      ctx.beginPath();
-      ctx.arc(obstacle.x + obstacle.w / 2, topY + 12 - bob, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
     }
 
     function drawHelicopter(rotorPhase, bob) {
@@ -379,7 +412,7 @@
 
       drawHelicopter(tick * 0.42, tick * 0.08);
       drawOliver(Math.floor(tick / 8) % 2 === 0);
-      drawBreakInfluencer(tick * 0.18);
+      drawBreakCluster(tick * 0.18);
 
       if (gameOver) {
         ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
@@ -408,14 +441,19 @@
           }
 
           obstacle.x -= obstacle.speed;
-          if (obstacle.x < -obstacle.w) {
-            obstacle.x = Math.max(canvas.width + 180, player.x + 560) + Math.random() * 180;
-            obstacle.speed = Math.min(12.2, obstacle.speed + 0.18);
+          const totalW = getObstacleTotalWidth();
+          if (obstacle.x < -totalW) {
             score += 1;
             scoreEl.textContent = String(score);
             synthwaveMode = score > 0 && score % 10 === 0;
+            obstacle.speed = Math.min(12.5, obstacle.speed + 0.18);
 
-            if (!heli.active && score >= 2 && Math.random() < 0.65) {
+            const previousClusterX = obstacle.x;
+            obstacle.x = canvas.width + 120;
+            rollBreakCluster();
+            obstacle.x = Math.max(canvas.width + 120, previousClusterX + totalW + 260 + Math.random() * 140);
+
+            if (!heli.active && score >= 2 && Math.random() < 0.55) {
               spawnHeli();
             }
           }
@@ -438,12 +476,21 @@
               bottom: player.y + player.h - 4
             };
 
-            const obsBox = {
-              left: obstacle.x + 14,
-              right: obstacle.x + obstacle.w - 14,
-              top: GROUND_Y - obstacle.h + 8,
-              bottom: GROUND_Y - 2
-            };
+            let hitBreak = false;
+            for (let i = 0; i < obstacle.count; i++) {
+              const h = obstacle.heights[i] || 44;
+              const bx = obstacle.x + i * (obstacle.unitW + obstacle.gap);
+              const obsBox = {
+                left: bx + 11,
+                right: bx + obstacle.unitW - 11,
+                top: GROUND_Y - h + 8,
+                bottom: GROUND_Y - 2
+              };
+              if (overlaps(pBox, obsBox)) {
+                hitBreak = true;
+                break;
+              }
+            }
 
             const heliBox = {
               left: heli.x + 12,
@@ -452,7 +499,7 @@
               bottom: heli.y + heli.h - 6
             };
 
-            if (overlaps(pBox, obsBox) || (heli.active && overlaps(pBox, heliBox))) {
+            if (hitBreak || (heli.active && overlaps(pBox, heliBox))) {
               gameOver = true;
             }
           }
@@ -486,6 +533,7 @@
       if (e.code === "ArrowDown" || e.code === "KeyS") setDuck(false);
     });
 
+    rollBreakCluster();
     loadTrack(0, false);
     update();
   </script>
