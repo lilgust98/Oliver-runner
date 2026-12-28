@@ -188,6 +188,69 @@
     let audioFailures = 0;
     let audioLoadToken = 0;
 
+    // --- Efeito sonoro de explosão (Web Audio API) ---
+    let sfxCtx = null;
+    function getSfxContext() {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      if (!sfxCtx) sfxCtx = new AudioCtx();
+      if (sfxCtx.state === "suspended") {
+        sfxCtx.resume().catch(() => {});
+      }
+      return sfxCtx;
+    }
+
+    function playExplosionSfx() {
+      try {
+        const ctxAudio = getSfxContext();
+        if (!ctxAudio) return;
+
+        const now = ctxAudio.currentTime;
+        const duration = 0.52;
+
+        // 1. Ruído filtrado (estouro)
+        const bufferSize = Math.floor(ctxAudio.sampleRate * duration);
+        const noiseBuffer = ctxAudio.createBuffer(1, bufferSize, ctxAudio.sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufferSize, 1.4);
+        }
+
+        const noise = ctxAudio.createBufferSource();
+        noise.buffer = noiseBuffer;
+
+        const filter = ctxAudio.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(1400, now);
+        filter.frequency.exponentialRampToValueAtTime(110, now + duration);
+
+        const noiseGain = ctxAudio.createGain();
+        noiseGain.gain.setValueAtTime(0.45, now);
+        noiseGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        noise.connect(filter);
+        filter.connect(noiseGain);
+        noiseGain.connect(ctxAudio.destination);
+        noise.start(now);
+        noise.stop(now + duration);
+
+        // 2. Sub-grave de impacto (punch)
+        const osc = ctxAudio.createOscillator();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(145, now);
+        osc.frequency.exponentialRampToValueAtTime(34, now + 0.36);
+
+        const oscGain = ctxAudio.createGain();
+        oscGain.gain.setValueAtTime(0.5, now);
+        oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+
+        osc.connect(oscGain);
+        oscGain.connect(ctxAudio.destination);
+        osc.start(now);
+        osc.stop(now + 0.4);
+      } catch (_) {}
+    }
+
     const trackLabel = document.getElementById("trackLabel");
     const scoreEl = document.getElementById("score");
     const modeBadge = document.getElementById("modeBadge");
@@ -247,7 +310,6 @@
       showErr("Contexto 2D indisponível neste navegador.");
     }
 
-    // Coordenadas lógicas estáveis do jogo (900x320) escaladas para preencher o palco
     const LOGICAL_W = 900;
     const LOGICAL_H = 320;
     const GROUND_Y = 268;
@@ -268,11 +330,9 @@
       canvas.width = Math.round(cssW * dpr);
       canvas.height = Math.round(cssH * dpr);
 
-      // Cover/fill inteligente: ocupa toda a altura e largura sem deixar faixa cinza pequena
       const scaleX = canvas.width / LOGICAL_W;
       const scaleY = canvas.height / LOGICAL_H;
       viewScale = Math.max(scaleX, scaleY);
-      // Garante que o solo e o jogador caibam inteiros no vertical
       if (LOGICAL_H * scaleX <= canvas.height * 1.18) {
         viewScale = Math.min(scaleX, scaleY * 1.12);
       }
@@ -290,8 +350,113 @@
     let lastMilestone = 0;
     let stepAccumulator = 0;
     let gameOver = false;
+    let explosionTriggered = false;
     let tick = 0;
     let invulnFrames = 90;
+
+    // --- Estado visual da explosão ---
+    const explosion = {
+      particles: [],
+      ringRadius: 0,
+      ringAlpha: 0,
+      flashAlpha: 0,
+      shakeTimer: 0
+    };
+
+    function spawnExplosion(x, y) {
+      explosion.particles = [];
+      const palette = synthwaveMode
+        ? ["#ff007f", "#facc15", "#38bdf8", "#c084fc", "#ffffff"]
+        : ["#f97316", "#facc15", "#ef4444", "#fb923c", "#ffffff"];
+
+      for (let i = 0; i < 36; i++) {
+        const angle = (Math.PI * 2 * i) / 36 + (Math.random() - 0.5) * 0.35;
+        const speed = 2.2 + Math.random() * 7.8;
+        explosion.particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 1.6,
+          size: 3 + Math.random() * 7,
+          life: 1,
+          decay: 0.02 + Math.random() * 0.028,
+          color: palette[i % palette.length]
+        });
+      }
+      explosion.ringRadius = 10;
+      explosion.ringAlpha = 0.95;
+      explosion.flashAlpha = 0.55;
+      explosion.shakeTimer = 18;
+    }
+
+    function triggerGameOver() {
+      if (gameOver && explosionTriggered) return;
+      gameOver = true;
+      if (!explosionTriggered) {
+        explosionTriggered = true;
+        spawnExplosion(player.x + player.w * 0.5, player.y + player.h * 0.5);
+        playExplosionSfx();
+      }
+    }
+
+    function updateExplosion() {
+      if (explosion.shakeTimer > 0) explosion.shakeTimer--;
+      if (explosion.flashAlpha > 0) {
+        explosion.flashAlpha = Math.max(0, explosion.flashAlpha - 0.06);
+      }
+      if (explosion.ringAlpha > 0) {
+        explosion.ringRadius += 6.5;
+        explosion.ringAlpha = Math.max(0, explosion.ringAlpha - 0.045);
+      }
+      for (let i = explosion.particles.length - 1; i >= 0; i--) {
+        const p = explosion.particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.22;
+        p.vx *= 0.97;
+        p.life -= p.decay;
+        if (p.life <= 0) {
+          explosion.particles.splice(i, 1);
+        }
+      }
+    }
+
+    function drawExplosion() {
+      if (!ctx) return;
+
+      if (explosion.ringAlpha > 0) {
+        ctx.save();
+        ctx.strokeStyle = synthwaveMode
+          ? `rgba(255, 0, 127, ${explosion.ringAlpha})`
+          : `rgba(250, 204, 21, ${explosion.ringAlpha})`;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(
+          player.x + player.w * 0.5,
+          player.y + player.h * 0.5,
+          explosion.ringRadius,
+          0,
+          Math.PI * 2
+        );
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (const p of explosion.particles) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+        ctx.restore();
+      }
+
+      if (explosion.flashAlpha > 0) {
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 247, 237, ${explosion.flashAlpha})`;
+        ctx.fillRect(-LOGICAL_W, 0, LOGICAL_W * 3, LOGICAL_H);
+        ctx.restore();
+      }
+    }
 
     const player = {
       x: 90,
@@ -367,6 +532,7 @@
     scoreEl.addEventListener("animationend", () => scoreEl.classList.remove("score-blink"));
 
     function ensureAudioPlaying() {
+      getSfxContext();
       audioFailures = 0;
       if (!audio.src) {
         loadTrack(trackIndex, true);
@@ -404,6 +570,12 @@
       lastMilestone = 0;
       stepAccumulator = 0;
       gameOver = false;
+      explosionTriggered = false;
+      explosion.particles = [];
+      explosion.ringRadius = 0;
+      explosion.ringAlpha = 0;
+      explosion.flashAlpha = 0;
+      explosion.shakeTimer = 0;
       invulnFrames = 90;
       synthwaveMode = false;
       syncModeBadge();
@@ -496,7 +668,11 @@
       ctx.fillStyle = synthwaveMode ? "#1e0b36" : "#1a1528";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      ctx.translate(viewOffsetX, viewOffsetY);
+      const shakeMag = explosion.shakeTimer > 0 ? explosion.shakeTimer * 0.7 : 0;
+      const shakeX = shakeMag > 0 ? (Math.random() * 2 - 1) * shakeMag : 0;
+      const shakeY = shakeMag > 0 ? (Math.random() * 2 - 1) * shakeMag : 0;
+
+      ctx.translate(viewOffsetX + shakeX, viewOffsetY + shakeY);
       ctx.scale(viewScale, viewScale);
 
       ctx.fillStyle = synthwaveMode ? "#3b0764" : "#334155";
@@ -512,8 +688,9 @@
       drawHelicopter(tick * 0.42, tick * 0.08);
       drawOliver(Math.floor(tick / 8) % 2 === 0);
       drawBreakCluster(tick * 0.18);
+      drawExplosion();
 
-      if (gameOver) {
+      if (gameOver && explosion.particles.length === 0 && explosion.flashAlpha === 0) {
         ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
         ctx.fillRect(-LOGICAL_W, 0, LOGICAL_W * 3, LOGICAL_H);
         ctx.fillStyle = "#f8fafc";
@@ -530,7 +707,9 @@
         tick++;
         if (invulnFrames > 0) invulnFrames--;
 
-        if (!gameOver) {
+        if (gameOver) {
+          updateExplosion();
+        } else {
           stepAccumulator += obstacle.speed * 0.16;
           if (stepAccumulator >= 1) {
             const gained = Math.floor(stepAccumulator);
@@ -569,4 +748,162 @@
             const previousClusterX = obstacle.x;
             obstacle.x = LOGICAL_W + 120;
             rollBreakCluster();
-            obstacle.x = Math.max(LOGICAL_W + 120, previousClusterX + totalW + 260 + Math.random() * 
+            obstacle.x = Math.max(LOGICAL_W + 120, previousClusterX + totalW + 260 + Math.random() * 140);
+
+            if (!heli.active && score >= 20 && Math.random() < 0.55) {
+              spawnHeli();
+            }
+          }
+
+          if (heli.active) {
+            heli.x -= heli.speed;
+            if (heli.x < -heli.w) {
+              heli.active = false;
+            }
+          }
+
+          if (invulnFrames === 0) {
+            const pBox = {
+              left: player.x + 12,
+              right: player.x + player.w - 12,
+              top: player.y + 6,
+              bottom: player.y + player.h - 4
+            };
+
+            let hitBreak = false;
+            for (let i = 0; i < obstacle.count; i++) {
+              const h = obstacle.heights[i] || 44;
+              const bx = obstacle.x + i * (obstacle.unitW + obstacle.gap);
+              const obsBox = {
+                left: bx + 11,
+                right: bx + obstacle.unitW - 11,
+                top: GROUND_Y - h + 8,
+                bottom: GROUND_Y - 2
+              };
+              if (overlaps(pBox, obsBox)) {
+                hitBreak = true;
+                break;
+              }
+            }
+
+            const heliBox = {
+              left: heli.x + 12,
+              right: heli.x + heli.w - 12,
+              top: heli.y + 8,
+              bottom: heli.y + heli.h - 6
+            };
+
+            if (hitBreak || (heli.active && overlaps(pBox, heliBox))) {
+              triggerGameOver();
+            }
+          }
+        }
+      } catch (err) {
+        showErr(err && err.message ? err.message : String(err));
+      }
+
+      try {
+        draw();
+      } catch (err) {
+        showErr(err && err.message ? err.message : String(err));
+      }
+      requestAnimationFrame(update);
+    }
+
+    const resetBtn = document.getElementById("resetBtn");
+    const nextTrackBtn = document.getElementById("nextTrackBtn");
+    const jumpBtn = document.getElementById("jumpBtn");
+    const duckBtn = document.getElementById("duckBtn");
+
+    function lockGestures(el) {
+      el.addEventListener("contextmenu", (e) => e.preventDefault());
+      el.addEventListener("selectstart", (e) => e.preventDefault());
+      el.addEventListener("dragstart", (e) => e.preventDefault());
+    }
+    [resetBtn, nextTrackBtn, jumpBtn, duckBtn, canvas].forEach(lockGestures);
+
+    resetBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      resetBtn.classList.add("active-press");
+      restart();
+    });
+    const releaseReset = () => resetBtn.classList.remove("active-press");
+    resetBtn.addEventListener("pointerup", releaseReset);
+    resetBtn.addEventListener("pointercancel", releaseReset);
+    resetBtn.addEventListener("pointerleave", releaseReset);
+
+    nextTrackBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      nextTrackBtn.classList.add("active-press");
+      loadTrack(trackIndex + 1, true);
+    });
+    const releaseNext = () => nextTrackBtn.classList.remove("active-press");
+    nextTrackBtn.addEventListener("pointerup", releaseNext);
+    nextTrackBtn.addEventListener("pointercancel", releaseNext);
+    nextTrackBtn.addEventListener("pointerleave", releaseNext);
+
+    jumpBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      jumpBtn.classList.add("active-press");
+      jump();
+    });
+    const releaseJump = () => jumpBtn.classList.remove("active-press");
+    jumpBtn.addEventListener("pointerup", releaseJump);
+    jumpBtn.addEventListener("pointercancel", releaseJump);
+    jumpBtn.addEventListener("pointerleave", releaseJump);
+
+    let duckPointerId = null;
+    duckBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      duckPointerId = e.pointerId;
+      duckBtn.setPointerCapture?.(e.pointerId);
+      duckBtn.classList.add("active-press");
+      setDuck(true);
+    });
+    function releaseDuck(e) {
+      if (duckPointerId !== null && e && e.pointerId !== undefined && e.pointerId !== duckPointerId) return;
+      if (duckPointerId !== null && duckBtn.hasPointerCapture?.(duckPointerId)) {
+        duckBtn.releasePointerCapture(duckPointerId);
+      }
+      duckPointerId = null;
+      duckBtn.classList.remove("active-press");
+      setDuck(false);
+    }
+    duckBtn.addEventListener("pointerup", releaseDuck);
+    duckBtn.addEventListener("pointercancel", releaseDuck);
+    duckBtn.addEventListener("lostpointercapture", releaseDuck);
+
+    canvas.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      jump();
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+        e.preventDefault();
+        jumpBtn.classList.add("active-press");
+        jump();
+      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+        e.preventDefault();
+        duckBtn.classList.add("active-press");
+        setDuck(true);
+      }
+    });
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+        jumpBtn.classList.remove("active-press");
+      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+        duckBtn.classList.remove("active-press");
+        setDuck(false);
+      }
+    });
+
+    rollBreakCluster();
+    syncModeBadge();
+    loadTrack(0, false);
+    resizeCanvasToStage();
+    draw();
+    requestAnimationFrame(update);
+  </script>
+</body>
+</html>
