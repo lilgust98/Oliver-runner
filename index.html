@@ -323,4 +323,586 @@
     let viewOffsetX = 0;
     let viewOffsetY = 0;
 
-    function resizeCanvasTo
+    function resizeCanvasToStage() {
+      if (!canvas || !ctx || !stage) return;
+      const rect = stage.getBoundingClientRect();
+      const cssW = Math.max(300, Math.round(rect.width || window.innerWidth - 20));
+      const cssH = Math.max(200, Math.round(rect.height || 300));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+
+      const scaleX = canvas.width / LOGICAL_W;
+      const scaleY = canvas.height / LOGICAL_H;
+      viewScale = Math.max(0.25, Math.min(scaleX, scaleY));
+      viewOffsetX = (canvas.width - LOGICAL_W * viewScale) * 0.5;
+      viewOffsetY = (canvas.height - LOGICAL_H * viewScale) * 0.5;
+    }
+
+    if (typeof ResizeObserver !== "undefined" && stage) {
+      new ResizeObserver(resizeCanvasToStage).observe(stage);
+    }
+    window.addEventListener("resize", resizeCanvasToStage);
+
+    let synthwaveMode = false;
+    let score = 0;
+    let lastMilestone = 0;
+    let stepAccumulator = 0;
+    let gameOver = false;
+    let explosionTriggered = false;
+    let tick = 0;
+    let invulnFrames = 90;
+    let rafId = null;
+
+    const explosion = {
+      originX: 0,
+      originY: 0,
+      particles: [],
+      ringRadius: 0,
+      ringAlpha: 0,
+      flashAlpha: 0,
+      shakeTimer: 0
+    };
+
+    const player = {
+      x: 86,
+      y: GROUND_Y - STAND_H,
+      w: STAND_W,
+      h: STAND_H,
+      vy: 0,
+      grounded: true,
+      ducking: false
+    };
+
+    function spawnExplosion(x, y) {
+      explosion.originX = x;
+      explosion.originY = y;
+      explosion.particles = [];
+      const palette = synthwaveMode
+        ? ["#ff007f", "#facc15", "#38bdf8", "#c084fc", "#ffffff"]
+        : ["#f97316", "#facc15", "#ef4444", "#fb923c", "#ffffff"];
+
+      for (let i = 0; i < 40; i++) {
+        const angle = (Math.PI * 2 * i) / 40 + (Math.random() - 0.5) * 0.35;
+        const speed = 2.6 + Math.random() * 8.6;
+        explosion.particles.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 1.8,
+          size: 4 + Math.random() * 9,
+          life: 1,
+          decay: 0.025 + Math.random() * 0.028,
+          color: palette[i % palette.length]
+        });
+      }
+      explosion.ringRadius = 14;
+      explosion.ringAlpha = 0.95;
+      explosion.flashAlpha = 0.45;
+      explosion.shakeTimer = 18;
+    }
+
+    function triggerGameOver() {
+      gameOver = true;
+      if (!explosionTriggered) {
+        explosionTriggered = true;
+        spawnExplosion(player.x + player.w * 0.5, player.y + player.h * 0.5);
+        playExplosionSfx();
+      }
+    }
+
+    function updateExplosion() {
+      if (explosion.shakeTimer > 0) explosion.shakeTimer--;
+      if (explosion.flashAlpha > 0) {
+        explosion.flashAlpha = Math.max(0, explosion.flashAlpha - 0.08);
+      }
+      if (explosion.ringAlpha > 0) {
+        explosion.ringRadius += 8.2;
+        explosion.ringAlpha = Math.max(0, explosion.ringAlpha - 0.05);
+      }
+      for (let i = explosion.particles.length - 1; i >= 0; i--) {
+        const p = explosion.particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.24;
+        p.vx *= 0.97;
+        p.life -= p.decay;
+        if (p.life <= 0) {
+          explosion.particles.splice(i, 1);
+        }
+      }
+    }
+
+    function drawExplosion() {
+      if (!ctx) return;
+
+      if (explosion.ringAlpha > 0) {
+        ctx.save();
+        ctx.strokeStyle = synthwaveMode
+          ? `rgba(255, 0, 127, ${explosion.ringAlpha})`
+          : `rgba(250, 204, 21, ${explosion.ringAlpha})`;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(explosion.originX, explosion.originY, explosion.ringRadius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      for (const p of explosion.particles) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, p.life);
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - p.size * 0.5, p.y - p.size * 0.5, p.size, p.size);
+        ctx.restore();
+      }
+
+      if (explosion.flashAlpha > 0) {
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 247, 237, ${explosion.flashAlpha})`;
+        ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+        ctx.restore();
+      }
+    }
+
+    const obstacle = {
+      x: LOGICAL_W + 180,
+      unitW: 68,
+      gap: 6,
+      count: 1,
+      heights: [68],
+      speed: 6.6
+    };
+
+    function getObstacleTotalWidth() {
+      return obstacle.count * obstacle.unitW + (obstacle.count - 1) * obstacle.gap;
+    }
+
+    function rollBreakCluster() {
+      const r = Math.random();
+      let count = 1;
+      if (score >= 30 && r < 0.34) count = 3;
+      else if (r < 0.72) count = 2;
+
+      obstacle.count = count;
+      obstacle.heights = Array.from({ length: count }, () =>
+        Math.round(60 + Math.random() * 20)
+      );
+    }
+
+    const HELI_LANES = [212, 178, 138];
+    const heli = {
+      active: false,
+      x: LOGICAL_W + 560,
+      y: 178,
+      w: 124,
+      h: 60,
+      speed: 7.6,
+      cooldown: 0
+    };
+
+    function getClusterSafeEnd() {
+      return obstacle.x + getObstacleTotalWidth();
+    }
+
+    function spawnHeli() {
+      if (heli.active || heli.cooldown > 0) return;
+      const clusterEnd = getClusterSafeEnd();
+      if (obstacle.x > LOGICAL_W * 0.45 || clusterEnd > 120) return;
+
+      const lane = HELI_LANES[Math.floor(Math.random() * HELI_LANES.length)];
+      heli.active = true;
+      heli.x = Math.max(LOGICAL_W + 460, clusterEnd + 540);
+      heli.y = lane;
+      heli.speed = Math.min(13.8, obstacle.speed + 1.0);
+      heli.cooldown = 280;
+    }
+
+    function syncPlayerSize() {
+      const isDuck = player.ducking && player.grounded;
+      const targetW = isDuck ? DUCK_W : STAND_W;
+      const targetH = isDuck ? DUCK_H : STAND_H;
+      const bottom = player.y + player.h;
+      player.w = targetW;
+      player.h = targetH;
+      player.y = Math.min(GROUND_Y - player.h, bottom - player.h);
+    }
+
+    function syncModeBadge() {
+      modeBadge.textContent = synthwaveMode ? "Synthwave" : "Normal";
+    }
+
+    function pulseScore() {
+      scoreEl.classList.remove("score-blink");
+      void scoreEl.offsetWidth;
+      scoreEl.classList.add("score-blink");
+    }
+    scoreEl.addEventListener("animationend", () => scoreEl.classList.remove("score-blink"));
+
+    function ensureAudioPlaying() {
+      getSfxContext();
+      if (audioBlockedByMissingFiles) return;
+      if (!audio.src) {
+        loadTrack(trackIndex, true);
+        return;
+      }
+      if (audio.paused) {
+        audio.play().then(() => {
+          audioFailures = 0;
+          trackLabel.textContent = PLAYLIST[trackIndex];
+        }).catch(() => {});
+      }
+    }
+
+    function jump() {
+      ensureAudioPlaying();
+      if (gameOver) {
+        restart();
+        return;
+      }
+      if (player.grounded) {
+        player.ducking = false;
+        syncPlayerSize();
+        player.vy = -18.5;
+        player.grounded = false;
+      }
+    }
+
+    function setDuck(active) {
+      ensureAudioPlaying();
+      player.ducking = Boolean(active && player.grounded);
+      syncPlayerSize();
+    }
+
+    function restart() {
+      score = 0;
+      lastMilestone = 0;
+      stepAccumulator = 0;
+      gameOver = false;
+      explosionTriggered = false;
+      explosion.particles = [];
+      explosion.ringRadius = 0;
+      explosion.ringAlpha = 0;
+      explosion.flashAlpha = 0;
+      explosion.shakeTimer = 0;
+      invulnFrames = 90;
+      synthwaveMode = false;
+      syncModeBadge();
+      obstacle.speed = 6.6;
+      rollBreakCluster();
+      obstacle.x = LOGICAL_W + 180;
+      heli.active = false;
+      heli.x = LOGICAL_W + 560;
+      heli.cooldown = 0;
+      player.ducking = false;
+      player.w = STAND_W;
+      player.h = STAND_H;
+      player.y = GROUND_Y - STAND_H;
+      player.vy = 0;
+      player.grounded = true;
+      scoreEl.classList.remove("score-blink");
+      scoreEl.textContent = "0";
+      ensureAudioPlaying();
+    }
+
+    function drawOliver(legLeft) {
+      if (!ctx) return;
+      if (!gameOver && invulnFrames > 0 && Math.floor(tick / 4) % 2 === 0) return;
+
+      const sprite = gameOver
+        ? sprites.crash
+        : !player.grounded
+          ? sprites.jump
+          : player.ducking
+            ? sprites.duck
+            : (legLeft ? sprites.runA : sprites.runB);
+
+      if (isReady(sprite)) {
+        ctx.drawImage(sprite, player.x, player.y, player.w, player.h);
+        return;
+      }
+      ctx.save();
+      ctx.fillStyle = gameOver ? "#ef4444" : "#38bdf8";
+      ctx.fillRect(player.x + 8, player.y + 12, player.w - 16, player.h - 12);
+      ctx.restore();
+    }
+
+    function drawBreakCluster(phase) {
+      if (!ctx) return;
+      for (let i = 0; i < obstacle.count; i++) {
+        const h = obstacle.heights[i] || 68;
+        const bx = obstacle.x + i * (obstacle.unitW + obstacle.gap);
+        const topY = GROUND_Y - h;
+
+        if (isReady(sprites.breakA)) {
+          ctx.drawImage(sprites.breakA, bx, topY, obstacle.unitW, h);
+        } else {
+          ctx.save();
+          const bob = Math.abs(Math.sin(phase + i * 0.6)) * 3;
+          ctx.fillStyle = "#22d3ee";
+          ctx.fillRect(bx + 10, topY + 24 - bob, obstacle.unitW - 20, h - 24);
+          ctx.fillStyle = "#fed7aa";
+          ctx.beginPath();
+          ctx.arc(bx + obstacle.unitW / 2, topY + 15 - bob, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+
+    function drawHelicopter(rotorPhase, bob) {
+      if (!ctx || !heli.active) return;
+      const frames = [sprites.heliA, sprites.heliB, sprites.heliC];
+      const frame = frames[Math.floor(rotorPhase) % frames.length];
+      const hy = heli.y + Math.sin(bob) * 3;
+      if (isReady(frame)) {
+        ctx.drawImage(frame, heli.x, hy, heli.w, heli.h);
+        return;
+      }
+      ctx.save();
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(heli.x + 12, hy + 16, 70, 28);
+      ctx.fillStyle = "#ef4444";
+      ctx.fillRect(heli.x + 82, hy + 22, 34, 10);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(heli.x + 6, hy + 5, 90, 6);
+      ctx.restore();
+    }
+
+    function overlaps(a, b) {
+      return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+    }
+
+    function update() {
+      tick++;
+      if (gameOver) {
+        updateExplosion();
+        return;
+      }
+
+      if (invulnFrames > 0) invulnFrames--;
+      if (heli.cooldown > 0) heli.cooldown--;
+
+      if (!player.grounded) {
+        player.vy += 0.72;
+        player.y += player.vy;
+        if (player.y >= GROUND_Y - player.h) {
+          player.y = GROUND_Y - player.h;
+          player.vy = 0;
+          player.grounded = true;
+          syncPlayerSize();
+        }
+      } else {
+        syncPlayerSize();
+      }
+
+      obstacle.speed = Math.min(13.2, 6.6 + score * 0.025);
+      stepAccumulator += obstacle.speed * 0.08;
+      if (stepAccumulator >= 1) {
+        const inc = Math.floor(stepAccumulator);
+        stepAccumulator -= inc;
+        score += inc;
+        scoreEl.textContent = String(score);
+
+        const milestone = Math.floor(score / 100);
+        if (milestone > lastMilestone) {
+          lastMilestone = milestone;
+          pulseScore();
+          synthwaveMode = milestone % 2 === 1;
+          syncModeBadge();
+        }
+      }
+
+      obstacle.x -= obstacle.speed;
+      if (obstacle.x + getObstacleTotalWidth() < -60) {
+        rollBreakCluster();
+        const minSafeX = heli.active ? heli.x + heli.w + 460 : LOGICAL_W + 180;
+        obstacle.x = Math.max(minSafeX, LOGICAL_W + 180 + Math.random() * 240);
+      }
+
+      if (!heli.active && score >= 18 && heli.cooldown === 0 && tick % 180 === 0 && Math.random() < 0.7) {
+        spawnHeli();
+      }
+      if (heli.active) {
+        heli.x -= heli.speed;
+        const clusterStart = obstacle.x - 160;
+        const clusterEnd = obstacle.x + getObstacleTotalWidth() + 160;
+        if (heli.x + heli.w > clusterStart && heli.x < clusterEnd) {
+          if (heli.x >= obstacle.x) {
+            heli.x = clusterEnd + 180;
+          } else {
+            obstacle.x = heli.x + heli.w + 420;
+          }
+        }
+        if (heli.x + heli.w < -80) {
+          heli.active = false;
+        }
+      }
+
+      if (invulnFrames === 0) {
+        const pBox = {
+          left: player.x + 12,
+          right: player.x + player.w - 12,
+          top: player.y + 8,
+          bottom: player.y + player.h - 6
+        };
+
+        for (let i = 0; i < obstacle.count; i++) {
+          const h = obstacle.heights[i] || 68;
+          const bx = obstacle.x + i * (obstacle.unitW + obstacle.gap);
+          const oBox = {
+            left: bx + 10,
+            right: bx + obstacle.unitW - 10,
+            top: GROUND_Y - h + 8,
+            bottom: GROUND_Y
+          };
+          if (overlaps(pBox, oBox)) {
+            triggerGameOver();
+            return;
+          }
+        }
+
+        if (heli.active) {
+          const hBox = {
+            left: heli.x + 14,
+            right: heli.x + heli.w - 14,
+            top: heli.y + 10,
+            bottom: heli.y + heli.h - 8
+          };
+          if (overlaps(pBox, hBox)) {
+            triggerGameOver();
+            return;
+          }
+        }
+      }
+    }
+
+    function draw() {
+      if (!ctx) return;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = synthwaveMode ? "#1e0b36" : "#0f172a";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const shakeMag = explosion.shakeTimer > 0 ? explosion.shakeTimer * 0.75 : 0;
+      const shakeX = shakeMag > 0 ? (Math.random() * 2 - 1) * shakeMag : 0;
+      const shakeY = shakeMag > 0 ? (Math.random() * 2 - 1) * shakeMag : 0;
+
+      ctx.translate(viewOffsetX + shakeX, viewOffsetY + shakeY);
+      ctx.scale(viewScale, viewScale);
+
+      ctx.fillStyle = synthwaveMode ? "#3b0764" : "#334155";
+      ctx.fillRect(0, GROUND_Y, LOGICAL_W, LOGICAL_H - GROUND_Y);
+
+      ctx.strokeStyle = synthwaveMode ? "#ff007f" : "#e2e8f0";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, GROUND_Y);
+      ctx.lineTo(LOGICAL_W, GROUND_Y);
+      ctx.stroke();
+
+      drawHelicopter(tick * 0.42, tick * 0.08);
+      drawOliver(Math.floor(tick / 8) % 2 === 0);
+      drawBreakCluster(tick * 0.18);
+      drawExplosion();
+
+      if (gameOver && explosion.particles.length === 0 && explosion.flashAlpha === 0) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 28px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Orelha causou o acidente! Toque para reiniciar", LOGICAL_W / 2, LOGICAL_H / 2);
+      }
+      ctx.restore();
+    }
+
+    function loop() {
+      try {
+        update();
+        draw();
+      } catch (err) {
+        showErr(err && err.message ? err.message : String(err));
+      }
+      rafId = requestAnimationFrame(loop);
+    }
+
+    const resetBtn = document.getElementById("resetBtn");
+    const nextTrackBtn = document.getElementById("nextTrackBtn");
+    const jumpBtn = document.getElementById("jumpBtn");
+    const duckBtn = document.getElementById("duckBtn");
+
+    resetBtn.addEventListener("click", restart);
+    nextTrackBtn.addEventListener("click", () => {
+      audioBlockedByMissingFiles = false;
+      audioFailures = 0;
+      loadTrack(trackIndex + 1, true);
+    });
+
+    function bindHoldButton(btn, onDown, onUp) {
+      btn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        btn.classList.add("active-press");
+        onDown();
+      });
+      const release = () => {
+        btn.classList.remove("active-press");
+        if (onUp) onUp();
+      };
+      btn.addEventListener("pointerup", release);
+      btn.addEventListener("pointercancel", release);
+      btn.addEventListener("pointerleave", release);
+    }
+
+    bindHoldButton(jumpBtn, jump, null);
+    bindHoldButton(duckBtn, () => setDuck(true), () => setDuck(false));
+
+    canvas.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      if (gameOver && explosion.particles.length === 0 && explosion.flashAlpha === 0) {
+        restart();
+      } else {
+        jump();
+      }
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.repeat) return;
+      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+        e.preventDefault();
+        jumpBtn.classList.add("active-press");
+        jump();
+      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+        e.preventDefault();
+        duckBtn.classList.add("active-press");
+        setDuck(true);
+      } else if (e.code === "KeyR") {
+        restart();
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+        jumpBtn.classList.remove("active-press");
+      } else if (e.code === "ArrowDown" || e.code === "KeyS") {
+        duckBtn.classList.remove("active-press");
+        setDuck(false);
+      }
+    });
+
+    function startApp() {
+      resizeCanvasToStage();
+      syncModeBadge();
+      loadTrack(0, false);
+      if (rafId) cancelAnimationFrame(rafId);
+      loop();
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", startApp, { once: true });
+    } else {
+      startApp();
+    }
+  </script>
+</body>
+</html>
