@@ -18,42 +18,47 @@
       min-height: 100dvh;
       gap: 12px;
       padding: 12px;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
     }
     .hud {
       width: 100%;
       max-width: 900px;
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
+      flex-direction: column;
+      align-items: stretch;
       gap: 12px;
       background: #1e293b;
-      padding: 14px 16px;
+      padding: 16px;
       border-radius: 14px;
-      font-size: 15px;
+      font-size: 16px;
     }
     .stats {
       display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      align-items: center;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 16px;
     }
     .controls {
       display: flex;
+      flex-direction: column;
       gap: 10px;
-      flex-wrap: wrap;
     }
     button {
+      width: 100%;
       background: #38bdf8;
       color: #0f172a;
       border: 0;
-      border-radius: 12px;
-      padding: 12px 16px;
+      border-radius: 14px;
+      padding: 15px 16px;
       font-weight: 800;
-      font-size: 15px;
+      font-size: 16px;
       cursor: pointer;
-      touch-action: manipulation;
+      touch-action: none;
       user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
     button.secondary {
       background: #334155;
@@ -67,7 +72,8 @@
       border-radius: 14px;
       background: #1a1528;
       box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-      touch-action: manipulation;
+      touch-action: none;
+      -webkit-touch-callout: none;
     }
     .hint {
       font-size: 13px;
@@ -88,26 +94,16 @@
     }
     @media (max-width: 680px) {
       .hud {
-        flex-direction: column;
-        align-items: stretch;
         padding: 16px;
         gap: 14px;
         font-size: 17px;
       }
       .stats {
-        justify-content: space-between;
         font-size: 17px;
-      }
-      .controls {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
       }
       button {
-        width: 100%;
-        padding: 16px 12px;
+        padding: 17px 14px;
         font-size: 17px;
-        border-radius: 14px;
       }
     }
   </style>
@@ -241,13 +237,6 @@
       obstacle.heights = Array.from({ length: count }, () =>
         Math.round(38 + Math.random() * 12)
       );
-    }
-
-    function nextObstacleGap() {
-      const baseGap = 240 + obstacle.count * 26;
-      const speedBonus = Math.min(130, (obstacle.speed - 6.4) * 22);
-      const jitter = Math.random() * 150;
-      return Math.max(canvas.width + 120, obstacle.x + getObstacleTotalWidth() + baseGap + speedBonus + jitter);
     }
 
     // Faixas do helicóptero estilo Dino:
@@ -511,14 +500,41 @@
       requestAnimationFrame(update);
     }
 
-    document.getElementById("jumpBtn").addEventListener("click", jump);
-    document.getElementById("duckBtn").addEventListener("pointerdown", () => setDuck(true));
-    document.getElementById("duckBtn").addEventListener("pointerup", () => setDuck(false));
-    document.getElementById("duckBtn").addEventListener("pointercancel", () => setDuck(false));
-    document.getElementById("duckBtn").addEventListener("pointerleave", () => setDuck(false));
-    document.getElementById("nextBtn").addEventListener("click", () => loadTrack(trackIndex + 1, true));
-    document.getElementById("restartBtn").addEventListener("click", restart);
-    canvas.addEventListener("pointerdown", jump);
+    const jumpBtn = document.getElementById("jumpBtn");
+    const duckBtn = document.getElementById("duckBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const restartBtn = document.getElementById("restartBtn");
+
+    function blockContext(el) {
+      el.addEventListener("contextmenu", (e) => e.preventDefault());
+      el.addEventListener("selectstart", (e) => e.preventDefault());
+    }
+    [jumpBtn, duckBtn, nextBtn, restartBtn, canvas].forEach(blockContext);
+
+    jumpBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      jump();
+    });
+    duckBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      setDuck(true);
+    });
+    duckBtn.addEventListener("pointerup", () => setDuck(false));
+    duckBtn.addEventListener("pointercancel", () => setDuck(false));
+    duckBtn.addEventListener("pointerleave", () => setDuck(false));
+
+    nextBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      loadTrack(trackIndex + 1, true);
+    });
+    restartBtn.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      restart();
+    });
+    canvas.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      jump();
+    });
 
     window.addEventListener("keydown", (e) => {
       if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
